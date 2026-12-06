@@ -28,9 +28,13 @@ try {
     const token = randomBytes(32).toString('base64url');
     const origins = values.origin ?? DEFAULT_ORIGINS;
     const run = createRunner(engine, values.cmd ?? engine, values.arg, (error) => console.error(error.message));
-    const server = createServer({ headersTimeout: 10_000, requestTimeout: 30_000 }, createHandler({
+    const server = createServer({
+      headersTimeout: 10_000, requestTimeout: 30_000, connectionsCheckingInterval: 5_000,
+      keepAliveTimeout: 5_000, maxHeaderSize: 8_192,
+    }, createHandler({
       token, run, engine, timeoutMs, origins,
     }));
+    server.maxConnections = 32;
     server.on('error', (error) => { console.error(error.message); process.exitCode = 1; });
     server.listen(port, '127.0.0.1', () => {
       console.log(`桥接地址 http://127.0.0.1:${port}/v1 · ${engine}\n令牌 ${token}\n允许来源 ${origins.join(', ')}`);

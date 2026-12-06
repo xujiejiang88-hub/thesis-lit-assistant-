@@ -42,7 +42,7 @@ export function resolveExecutable(command, { platform = process.platform, path =
 
 const OUTPUT_LIMIT = 2_000_000;
 
-async function invoke(executable, args, cwd, input, signal) {
+async function invoke(executable, args, cwd, input, signal, replyPath) {
   const folder = dirname(cwd);
   const inputPath = join(folder, 'prompt.txt');
   const outputPath = join(folder, 'stdout.txt');
@@ -54,11 +54,12 @@ async function invoke(executable, args, cwd, input, signal) {
       await new Promise((resolve, reject) => {
         signal.throwIfAborted();
         const child = spawn(executable.file, [...executable.args, ...args], {
-          cwd, shell: false, stdio: [stdin.fd, stdout.fd, 'ignore'], windowsHide: true, signal,
+          cwd, shell: false, stdio: [stdin.fd, stdout.fd, 'ignore'], windowsHide: true, signal, killSignal: 'SIGKILL',
         });
         let failure;
         const monitor = setInterval(() => {
-          if (statSync(outputPath).size <= OUTPUT_LIMIT) return;
+          if (statSync(outputPath, { throwIfNoEntry: false })?.size <= OUTPUT_LIMIT &&
+              (!replyPath || (statSync(replyPath, { throwIfNoEntry: false })?.size ?? 0) <= OUTPUT_LIMIT)) return;
           failure = new Error('CLI 输出过大。');
           child.kill('SIGKILL');
         }, 100);
@@ -92,7 +93,7 @@ export function createRunner(engine, command, customArgs = [], reportError = () 
       if (engine === 'codex') {
         const output = join(folder, 'reply.txt');
         await invoke(executable, ['-a', 'never', 'exec', '--skip-git-repo-check', '-s', 'read-only',
-          '--ephemeral', '--ignore-user-config', '-o', output, '-'], cwd, prompt, signal);
+          '--ephemeral', '--ignore-user-config', '-o', output, '-'], cwd, prompt, signal, output);
         if ((await stat(output)).size > OUTPUT_LIMIT) throw new Error('CLI 输出过大。');
         return await readFile(output, 'utf8');
       }

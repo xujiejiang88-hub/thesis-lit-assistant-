@@ -52,16 +52,23 @@ export function newProject(topic: string, mode: Project['mode'], options: Pick<P
 
 export function screenedPapers(project: Project): Paper[] {
   const papers = new Map(project.papers.map((paper) => [paper.id, paper]));
+  const unavailable = new Set(project.excluded);
   return project.screening.filter((entry) => entry.selected).flatMap((entry) => {
     const paper = papers.get(entry.paperId);
-    return paper ? [paper] : [];
+    if (!paper || unavailable.has(paper.id)) return [];
+    unavailable.add(paper.id);
+    return [paper];
   });
 }
 
 export function projectReferences(project: Project): Paper[] {
-  const selected = screenedPapers(project);
-  const known = new Set(selected.map((paper) => paper.id));
-  return [...selected, ...project.resultPapers.filter((paper) => !known.has(paper.id))];
+  const matched = new Map(project.resultPapers.map((paper) => [paper.id, paper]));
+  const selected = screenedPapers(project).map((paper) => {
+    const evidence = matched.get(paper.id);
+    matched.delete(paper.id);
+    return !paper.abstract.trim() && evidence?.abstract ? { ...paper, abstract: evidence.abstract } : paper;
+  });
+  return [...selected, ...matched.values()];
 }
 
 export function invalidateStages(project: Project, from: number): Project {

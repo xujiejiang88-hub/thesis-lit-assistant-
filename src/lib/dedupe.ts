@@ -8,6 +8,7 @@ export interface DedupeFields {
 export function dedupePapers<T extends DedupeFields>(
   papers: readonly T[],
   merge: (left: T, right: T) => T,
+  { matchByTitle = true } = {},
 ): T[] {
   const result: T[] = [];
   const doiIndex = new Map<string, number>();
@@ -15,7 +16,7 @@ export function dedupePapers<T extends DedupeFields>(
 
   for (const paper of papers) {
     const doi = normalizeDoi(paper.doi);
-    const title = normalizeTitle(paper.title);
+    const title = matchByTitle ? normalizeTitle(paper.title) : '';
     const doiHit = doi ? doiIndex.get(doi) : undefined;
     const titleHit = titleIndex.get(title)?.find((index) => {
       const candidate = result[index];
@@ -37,7 +38,7 @@ export function dedupePapers<T extends DedupeFields>(
     const merged = merge(current, paper);
     result[hit] = merged;
     const mergedDoi = normalizeDoi(merged.doi);
-    const mergedTitle = normalizeTitle(merged.title);
+    const mergedTitle = matchByTitle ? normalizeTitle(merged.title) : '';
     if (doi) doiIndex.set(doi, hit);
     if (mergedDoi) doiIndex.set(mergedDoi, hit);
     for (const alias of new Set([title, mergedTitle])) {

@@ -1,4 +1,4 @@
-import { complete } from './llm';
+import { askJson, complete, LlmOutputError } from './llm';
 import { clip, extractJson, objectOf, stringList } from './llmJson';
 import type { LlmConfig } from './providers';
 import { buildOutline, type LiteratureOutline } from './citations';
@@ -11,27 +11,20 @@ export async function suggestKeywords(options: {
   signal?: AbortSignal;
   topic: string;
 }): Promise<KeywordSuggestion> {
-  const topic = options.topic.trim();
-  const text = await complete(
+  const topic = options.topic.trim().slice(0, 1000);
+  const parsed = await askJson(
     options.config,
-    [
-      {
-        role: 'system',
-        content:
-          '你是毕业论文的文献检索助手。课题可能是中文或英文。只根据课题生成检索词，不要编造具体论文。只输出一个 JSON 对象，不要 Markdown。字段为 englishKeywords（5到8个英文关键词或短语）、chineseKeywords（5到8个中文关键词或短语）、booleanQueryEn（适合 Web of Science 或 Scopus 的英文布尔检索式，使用 AND、OR、括号和引号）、booleanQueryZh（适合知网的中文检索式）、suggestedQuery（一条适合 OpenAlex 的简短英文关键词，不要堆砌布尔符号）。',
-      },
-      { role: 'user', content: `课题：${topic}` },
-    ],
+    '你是毕业论文的文献检索助手。课题可能是中文或英文。只根据课题生成检索词，不要编造具体论文。字段为 englishKeywords（5到8个英文关键词或短语）、chineseKeywords（5到8个中文关键词或短语）、booleanQueryEn（适合 Web of Science 或 Scopus 的英文布尔检索式，使用 AND、OR、括号和引号）、booleanQueryZh（适合知网的中文检索式）、suggestedQuery（一条适合 OpenAlex 的简短英文关键词，不要堆砌布尔符号）。',
+    { 课题: topic },
     2500,
     options.signal,
   );
-  const parsed = objectOf(extractJson(text));
   const englishKeywords = stringList(parsed.englishKeywords, 8);
   const chineseKeywords = stringList(parsed.chineseKeywords, 8);
   const suggestedQuery =
     clip(parsed.suggestedQuery, 180) || englishKeywords.slice(0, 6).join(' ') || topic;
   if (englishKeywords.length === 0 && chineseKeywords.length === 0) {
-    throw new Error('模型没有给出检索词，请换一种课题表述后再试。');
+    throw new LlmOutputError('模型没有给出检索词，请换一种课题表述后再试。');
   }
   return {
     englishKeywords,

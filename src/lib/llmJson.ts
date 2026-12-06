@@ -6,6 +6,11 @@ export function clip(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
+export function jsonNumber(value: unknown): number {
+  if (typeof value === 'number') return value;
+  return typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : NaN;
+}
+
 export function stringList(value: unknown, count: number, length = 80): string[] {
   return Array.isArray(value) ? value.map((item) => clip(item, length)).filter(Boolean).slice(0, count) : [];
 }
