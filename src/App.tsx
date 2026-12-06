@@ -1,3 +1,10 @@
+import { PipelineView } from './components/PipelineView';
+import { ResultsView } from './components/ResultsView';
+import { ReferenceImports } from './components/ReferenceImports';
+import { useProjects } from './hooks/useProjects';
+import { dedupePapers } from './lib/dedupe';
+import { PROVIDERS } from './lib/providers';
+
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from './components/Button';
 import { KeywordPanel } from './components/KeywordPanel';
@@ -12,8 +19,8 @@ import { formatBibTeX, formatBibTeXList } from './lib/bibtex';
 import type { LiteratureOutline } from './lib/citations';
 import { copyText, downloadText } from './lib/download';
 import { formatGbt7714, formatGbtList } from './lib/gbt7714';
-import { draftOutline, suggestKeywords, summarizePaper } from './lib/grok';
-import { searchPapers } from './lib/search';
+import { draftOutline, suggestKeywords, summarizePaper } from './lib/literatureAi';
+import { mergePapers, searchPapers } from './lib/search';
 import { isEmail } from './lib/text';
 import type { KeywordSuggestion, Paper, PaperSummary, SortKey, SourceId } from './types';
 
@@ -35,9 +42,11 @@ interface OutlinePack {
 }
 
 export default function App() {
-  const { settings, updateSettings, apiKey, setApiKey, clearKey } = useSettings();
+  const { settings, updateSettings, apiKey, config, setApiKey } = useSettings();
   const reading = useReadingList();
-  const [view, setView] = useState<'search' | 'library'>('search');
+  const [view, setView] = useState<'pipeline' | 'results' | 'search' | 'library'>('pipeline');
+  const projects = useProjects();
+  const libraryImports = reading.items.filter((item) => item.paper.sources.includes('imported')).map((item) => item.paper);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [topic, setTopic] = useState('');
   const [query, setQuery] = useState('');
@@ -115,14 +124,14 @@ export default function App() {
       return;
     }
     if (!apiKey.trim()) {
-      setKeywordError('需要 xAI API 密钥。密钥只留在这台浏览器里。');
+      setKeywordError('请先配置当前 AI 后端的密钥或桥接令牌。');
       setSettingsOpen(true);
       return;
     }
     setKeywordLoading(true);
     setKeywordError(null);
     try {
-      const result = await suggestKeywords({ apiKey, model: settings.model, topic });
+      const result = await suggestKeywords({ config, topic });
       setKeywords(result);
       setKeywordTopic(topic.trim());
       if (!queryTouched) setQuery(result.suggestedQuery);
@@ -217,7 +226,7 @@ export default function App() {
       return;
     }
     if (!apiKey.trim()) {
-      setOutlineError('需要 xAI API 密钥。密钥只留在这台浏览器里。');
+      setOutlineError('请先配置当前 AI 后端的密钥或桥接令牌。');
       setSettingsOpen(true);
       return;
     }
@@ -225,7 +234,7 @@ export default function App() {
     setOutlineLoading(true);
     setOutlineError(null);
     try {
-      const result = await draftOutline({ apiKey, model: settings.model, topic, papers: batch });
+      const result = await draftOutline({ config, topic, papers: batch });
       setOutlinePack({ ...result, signature: batch.map((paper) => paper.id).join('|') });
       setToast('综述提纲已生成');
     } catch (error) {
@@ -246,7 +255,7 @@ export default function App() {
     }
     if (!apiKey.trim()) {
       setSummary(null);
-      setSummaryError('需要 xAI API 密钥。密钥只留在这台浏览器里，请求只发往 api.x.ai。');
+      setSummaryError('请先配置当前 AI 后端的密钥或桥接令牌。');
       setSettingsOpen(true);
       return;
     }
@@ -254,7 +263,7 @@ export default function App() {
     setSummaryError(null);
     setSummaryLoading(true);
     try {
-      const result = await summarizePaper({ apiKey, model: settings.model, topic, paper });
+      const result = await summarizePaper({ config, topic, paper });
       setSummary(result);
       setSummaries((prev) => ({ ...prev, [paper.id]: result }));
       if (reading.items.some((item) => item.id === paper.id)) reading.updateItem(paper.id, { summary: result });
@@ -289,13 +298,15 @@ export default function App() {
             <div className="brand-text">
               <p className="kicker">Thesis Literature Assistant</p>
               <h1>毕设文献助手</h1>
-              <p className="subtitle">给化工本科毕业设计用的文献检索、综述提纲和 GB/T 7714 引用。</p>
+              <p className="subtitle">论文检索、文献综述与成果写作</p>
             </div>
           </div>
           <div className="mast-actions">
-            <nav className="nav-view" aria-label="视图">
+            <nav className="nav-view" aria-label="工作区">
+              <button type="button" aria-current={view === 'pipeline' ? 'page' : undefined} onClick={() => setView('pipeline')}>一键综述</button>
+              <button type="button" aria-current={view === 'results' ? 'page' : undefined} onClick={() => setView('results')}>我的成果</button>
               <button type="button" aria-current={view === 'search' ? 'page' : undefined} onClick={() => setView('search')}>
-                检索
+                手动检索
               </button>
               <button type="button" aria-current={view === 'library' ? 'page' : undefined} onClick={() => setView('library')}>
                 阅读清单 <span className="count-pill">{reading.items.length}</span>
@@ -309,7 +320,14 @@ export default function App() {
         </div>
       </header>
       <main id="content" className="wrap">
-        {view === 'search' ? (
+        {view === 'pipeline' ? (
+          <PipelineView workspace={projects} config={config} email={settings.mailto} libraryImports={libraryImports}
+            onSettings={() => setSettingsOpen(true)} onImport={() => setView('library')}
+            onSave={(paper, paperSummary) => savePapers([paper], paperSummary)} />
+        ) : view === 'results' ? (
+          <ResultsView key={projects.project?.id ?? 'none'} workspace={projects} config={config} email={settings.mailto}
+            onProject={() => setView('pipeline')} onSettings={() => setSettingsOpen(true)} />
+        ) : view === 'search' ? (
           <>
             <form className="panel" onSubmit={onSearch}>
               <p className="panel-kicker">01 · 课题</p>
@@ -367,7 +385,7 @@ export default function App() {
                 <KeywordPanel
                   suggestion={keywords}
                   stale={keywordTopic !== topic.trim()}
-                  model={settings.model.trim() || 'grok-4.7'}
+                  model={config.model.trim() || PROVIDERS[config.provider].model}
                   onUse={(value) => {
                     setQuery(value);
                     setQueryTouched(true);
@@ -573,7 +591,17 @@ export default function App() {
             </div>
           </>
         ) : (
-          <ReadingListView
+          <>
+            <ReferenceImports email={settings.mailto} projectName={projects.project?.topic} disabled={projects.busy}
+              onImport={(found) => {
+                const imported = dedupePapers(found.map((paper) => ({
+                  ...paper, sources: [...new Set<Paper['sources'][number]>([...paper.sources, 'imported'])],
+                })), mergePapers);
+                reading.addPapers(imported);
+                projects.edit((current) => ({ ...current, imports: dedupePapers([...current.imports, ...imported], mergePapers) }));
+              }} />
+            {!projects.project && <p className="help">建立项目后，可将导入题录用于筛选和综述。</p>}
+            <ReadingListView
             items={reading.items}
             storageError={reading.storageError}
             onUpdate={reading.updateItem}
@@ -582,10 +610,11 @@ export default function App() {
             onExportJson={reading.exportJson}
             onNotice={setToast}
           />
+          </>
         )}
         <footer className="footer">
           <p>
-            文献来自 OpenAlex、Crossref，以及可选的 Semantic Scholar。Grok 生成的检索词、总结和提纲可能有错，写进论文前请核对原文。知网等中文库没有免费接口，覆盖有限。
+            文献来自 OpenAlex、Crossref，以及可选的 Semantic Scholar。写入论文前请对照原文核对 AI 生成的内容和引文。知网等中文库没有免费接口，覆盖有限。
           </p>
         </footer>
       </main>
@@ -601,13 +630,9 @@ export default function App() {
       {settingsOpen ? (
         <SettingsDialog
           settings={settings}
-          apiKey={apiKey}
+          config={config}
           onSettings={updateSettings}
           onApiKey={setApiKey}
-          onClearKey={() => {
-            clearKey();
-            setToast('已清除密钥');
-          }}
           onClose={closeSettings}
         />
       ) : null}

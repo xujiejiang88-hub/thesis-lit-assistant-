@@ -3,6 +3,7 @@ import { formatBibTeXList } from '../lib/bibtex';
 import { copyText, downloadText } from '../lib/download';
 import { formatGbt7714, formatGbtList } from '../lib/gbt7714';
 import type { ParsedReadingList, ReadingItem } from '../lib/readingList';
+import { formatRis } from '../lib/ris';
 import { splitTags } from '../lib/text';
 import { Button } from './Button';
 
@@ -93,6 +94,9 @@ export function ReadingListView({
           <Button onClick={() => download('bib')} disabled={items.length === 0}>
             下载 .bib
           </Button>
+          <Button onClick={() => downloadText('references.ris', formatRis(papers), 'text/plain;charset=utf-8')} disabled={!papers.length}>
+            下载 RIS
+          </Button>
           <Button onClick={() => download('json')} disabled={items.length === 0}>
             导出 JSON
           </Button>
@@ -128,7 +132,7 @@ export function ReadingListView({
             <p className="doi">{formatGbt7714(item.paper)}</p>
             {item.summary ? (
               <details className="abstract">
-                <summary>已保存的 Grok 总结{item.summary.noAbstract ? '（无摘要）' : ''}</summary>
+                <summary>已保存的 AI 总结{item.summary.noAbstract ? '（无摘要）' : ''}</summary>
                 {item.summary.caveat ? <p className="callout warn">{item.summary.caveat}</p> : null}
                 <p>研究问题：{item.summary.question}</p>
                 <p>方法：{item.summary.method}</p>

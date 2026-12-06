@@ -1,6 +1,6 @@
 import { normalizeDoi } from './ids';
 import { safeHttpUrl } from './text';
-import type { AuthorName, Paper, PaperSummary, SourceId } from '../types';
+import type { AuthorName, Paper, PaperSummary, PaperSource } from '../types';
 
 export const READING_KEY = 'tla.reading.v1';
 export const EXPORT_KIND = 'thesis-lit-assistant-reading-list';
@@ -30,8 +30,8 @@ function asAuthor(value: unknown): AuthorName | null {
   };
 }
 
-function asSource(value: unknown): SourceId | null {
-  if (value === 'openalex' || value === 'crossref' || value === 'semanticscholar') return value;
+function asSource(value: unknown): PaperSource | null {
+  if (value === 'openalex' || value === 'crossref' || value === 'semanticscholar' || value === 'imported') return value;
   return null;
 }
 
@@ -41,7 +41,7 @@ function asPaper(value: unknown): Paper | null {
   if (typeof record.title !== 'string' || !record.title.trim()) return null;
   if (!Array.isArray(record.authors)) return null;
   const sources = Array.isArray(record.sources)
-    ? record.sources.map(asSource).filter((source): source is SourceId => source !== null)
+    ? record.sources.map(asSource).filter((source): source is PaperSource => source !== null)
     : [];
   const doi = typeof record.doi === 'string' ? normalizeDoi(record.doi) : null;
   return {
@@ -55,6 +55,8 @@ function asPaper(value: unknown): Paper | null {
     abstract: typeof record.abstract === 'string' ? record.abstract : '',
     isOpenAccess: record.isOpenAccess === true,
     oaUrl: typeof record.oaUrl === 'string' ? safeHttpUrl(record.oaUrl) : null,
+    pdfUrl: typeof record.pdfUrl === 'string' ? safeHttpUrl(record.pdfUrl) : null,
+    recordUrl: typeof record.recordUrl === 'string' ? safeHttpUrl(record.recordUrl) : null,
     volume: typeof record.volume === 'string' ? record.volume : null,
     issue: typeof record.issue === 'string' ? record.issue : null,
     pages: typeof record.pages === 'string' ? record.pages : null,
@@ -112,7 +114,7 @@ export function parseReadingList(raw: unknown): ParsedReadingList {
       continue;
     }
     items.push(item);
-    if (items.length >= 200) break;
+
   }
   return { items, rejected };
 }

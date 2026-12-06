@@ -26,6 +26,7 @@ function doiHref(doi: string): string {
 }
 
 const SOURCE_LABEL = {
+  imported: '已导入',
   openalex: 'OpenAlex',
   crossref: 'Crossref',
   semanticscholar: 'Semantic Scholar',
@@ -98,7 +99,7 @@ export function PaperCard({
       </div>
       <div className="actions">
         <Button variant="primary" onClick={() => onSummarize(paper)}>
-          Grok 总结
+          AI 总结
         </Button>
         <Button onClick={() => onSave(paper)} disabled={saved}>
           {saved ? '已在阅读清单' : '加入阅读清单'}

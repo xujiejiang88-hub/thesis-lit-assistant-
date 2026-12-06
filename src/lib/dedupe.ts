@@ -11,20 +11,24 @@ export function dedupePapers<T extends DedupeFields>(
 ): T[] {
   const result: T[] = [];
   const doiIndex = new Map<string, number>();
-  const titleIndex = new Map<string, number>();
+  const titleIndex = new Map<string, number[]>();
 
   for (const paper of papers) {
     const doi = normalizeDoi(paper.doi);
     const title = normalizeTitle(paper.title);
     const doiHit = doi ? doiIndex.get(doi) : undefined;
-    const titleHit = title ? titleIndex.get(title) : undefined;
+    const titleHit = titleIndex.get(title)?.find((index) => {
+      const candidate = result[index];
+      const candidateDoi = candidate && normalizeDoi(candidate.doi);
+      return !doi || !candidateDoi || doi === candidateDoi;
+    });
     const hit = doiHit ?? titleHit;
 
     if (hit == null) {
       const index = result.length;
       result.push(paper);
       if (doi) doiIndex.set(doi, index);
-      if (title) titleIndex.set(title, index);
+      if (title) titleIndex.set(title, [...(titleIndex.get(title) ?? []), index]);
       continue;
     }
 
@@ -36,8 +40,10 @@ export function dedupePapers<T extends DedupeFields>(
     const mergedTitle = normalizeTitle(merged.title);
     if (doi) doiIndex.set(doi, hit);
     if (mergedDoi) doiIndex.set(mergedDoi, hit);
-    if (title) titleIndex.set(title, hit);
-    if (mergedTitle) titleIndex.set(mergedTitle, hit);
+    for (const alias of new Set([title, mergedTitle])) {
+      const candidates = titleIndex.get(alias) ?? [];
+      if (alias && !candidates.includes(hit)) titleIndex.set(alias, [...candidates, hit]);
+    }
   }
 
   return result;

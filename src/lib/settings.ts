@@ -1,74 +1,74 @@
-import { DEFAULT_MODEL } from './grok';
+import { backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
 
-export const SETTINGS_KEY = 'tla.settings.v1';
-export const API_KEY_STORAGE = 'tla.apikey.v1';
+const SETTINGS_KEY = 'tla.settings.v1';
+const API_KEY_STORAGE = 'tla.apikey.v1';
 
 export interface Settings {
-  model: string;
+  provider: Provider;
+  backends: Record<Provider, Backend>;
   mailto: string;
   rememberKey: boolean;
 }
 
-const FALLBACK: Settings = {
-  model: DEFAULT_MODEL,
-  mailto: '',
-  rememberKey: false,
-};
+export type Credentials = Partial<Record<Provider, { scope: string; key: string }>>;
 
-function storage(): Storage | null {
-  try {
-    if (typeof localStorage === 'undefined') return null;
-    return localStorage;
-  } catch {
-    return null;
-  }
+function defaults(): Settings {
+  return {
+    provider: 'grok', mailto: '', rememberKey: false,
+    backends: {
+      grok: { ...PROVIDERS.grok }, deepseek: { ...PROVIDERS.deepseek }, kimi: { ...PROVIDERS.kimi },
+      custom: { ...PROVIDERS.custom }, bridge: { ...PROVIDERS.bridge },
+    },
+  };
 }
 
 export function loadSettings(): Settings {
-  const store = storage();
-  if (!store) return { ...FALLBACK };
+  const settings = defaults();
   try {
-    const raw = store.getItem(SETTINGS_KEY);
-    if (!raw) return { ...FALLBACK };
-    const data = JSON.parse(raw) as Partial<Settings>;
-    return {
-      model: typeof data.model === 'string' && data.model.trim() ? data.model.trim() : DEFAULT_MODEL,
-      mailto: typeof data.mailto === 'string' ? data.mailto.trim() : '',
-      rememberKey: data.rememberKey === true,
-    };
+    const data = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings> & { model?: string };
+    if (data.provider && Object.hasOwn(PROVIDERS, data.provider)) settings.provider = data.provider;
+    settings.mailto = typeof data.mailto === 'string' ? data.mailto : '';
+    settings.rememberKey = data.rememberKey === true;
+    if (typeof data.model === 'string' && data.model.trim()) settings.backends.grok.model = data.model;
+    for (const provider of Object.keys(PROVIDERS) as Provider[]) {
+      const stored = data.backends?.[provider];
+      if (!stored) continue;
+      const backend = settings.backends[provider];
+      if (typeof stored.model === 'string') backend.model = stored.model;
+      if (typeof stored.baseUrl === 'string') backend.baseUrl = stored.baseUrl;
+      if (typeof stored.vision === 'boolean') backend.vision = stored.vision;
+    }
   } catch {
-    return { ...FALLBACK };
+    // Storage can be disabled or contain an earlier invalid value.
+  }
+  return settings;
+}
+
+export function credentialScope(settings: Settings, provider = settings.provider): string {
+  try {
+    return backendUrl(provider, settings.backends[provider].baseUrl).toString();
+  } catch {
+    return '';
   }
 }
 
-export function saveSettings(settings: Settings): void {
-  const store = storage();
-  if (!store) return;
-  const payload = {
-    model: settings.model.trim() || DEFAULT_MODEL,
-    mailto: settings.mailto.trim(),
-    rememberKey: settings.rememberKey,
-  };
-  store.setItem(SETTINGS_KEY, JSON.stringify(payload));
-}
-
-export function loadStoredApiKey(): string {
-  const store = storage();
-  if (!store) return '';
-  return store.getItem(API_KEY_STORAGE) ?? '';
-}
-
-export function persistApiKey(apiKey: string, remember: boolean): void {
-  const store = storage();
-  if (!store) return;
-  const value = apiKey.trim();
-  if (!remember || !value) {
-    store.removeItem(API_KEY_STORAGE);
-    return;
+export function loadCredentials(settings: Settings): Credentials {
+  if (!settings.rememberKey) return {};
+  try {
+    const raw = localStorage.getItem(API_KEY_STORAGE) ?? '';
+    if (!raw.startsWith('{')) return { grok: { scope: credentialScope(settings, 'grok'), key: raw } };
+    return JSON.parse(raw) as Credentials;
+  } catch {
+    return {};
   }
-  store.setItem(API_KEY_STORAGE, value);
 }
 
-export function clearStoredApiKey(): void {
-  storage()?.removeItem(API_KEY_STORAGE);
+export function saveSettings(settings: Settings, credentials: Credentials): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    if (!settings.rememberKey) localStorage.removeItem(API_KEY_STORAGE);
+    else localStorage.setItem(API_KEY_STORAGE, JSON.stringify(credentials));
+  } catch {
+    // The current tab can still use settings and keys in memory.
+  }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "thesis-lit-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "bin": { "thesis-lit-bridge": "./bin.mjs" },
+  "files": ["bin.mjs", "server.mjs", "runner.mjs"]
+}

@@ -1,7 +1,13 @@
 export function normalizeDoi(doi: string | null | undefined): string | null {
   if (!doi) return null;
   let value = doi.trim().toLowerCase();
-  value = value.replace(/^https?:\/\/(dx\.)?doi\.org\//, '');
+  if (/^https?:\/\/(dx\.)?doi\.org\//.test(value)) {
+    try {
+      value = decodeURIComponent(new URL(value).pathname.slice(1)).toLowerCase();
+    } catch {
+      return null;
+    }
+  }
   value = value.replace(/^doi:\s*/, '');
   value = value.replace(/[.,;]+$/g, '');
   if (!/^10\.\d{4,9}\/\S+$/.test(value)) return null;

@@ -325,3 +325,65 @@ textarea { resize: vertical; min-height: 72px; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Project workspace */
+.nav-view { flex-wrap: wrap; border-radius: 16px; }
+.mast-actions { max-width: 650px; }
+.pipeline-home, .pipeline-details, .bare-fields {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.bare-fields { border: 0; margin: 0; padding: 0; }
+.pipeline-home form { display: grid; gap: 12px; }
+.pipeline-options { display: flex; gap: 8px 20px; align-items: end; flex-wrap: wrap; }
+.pipeline-options .field { min-width: min(220px, 100%); }
+.pipeline-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  padding: 0;
+  margin: 4px 0;
+  list-style: none;
+}
+.pipeline-stages li {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.pipeline-stages li span { color: var(--muted); font-size: .84rem; }
+.pipeline-stages li[data-status="完成"], .pipeline-stages li[data-status="进行中"] { background: var(--green-soft); }
+.pipeline-stages li[data-status="进行中"] { border-color: var(--green); }
+.pipeline-stages li[data-status="需处理"] { background: var(--warn-soft); }
+.stage-output { border-top: 1px solid var(--line); padding: 12px 0 3px; min-width: 0; }
+.stage-output summary, .stage-record summary { cursor: pointer; font-weight: 650; }
+.stage-output .field, .stage-output .stage-grid, .stage-output .stage-records { margin-top: 10px; }
+.stage-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stage-records { max-height: 480px; overflow: auto; overscroll-behavior: contain; }
+.stage-record {
+  padding: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.stage-record .field { margin: 8px 0; }
+.stage-record small, .stage-records small { display: block; color: var(--muted); }
+.stage-records .check input, .pipeline-options .check input { flex: 0 0 auto; }
+.stage-records .check { overflow-wrap: anywhere; }
+.stage-record blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid var(--green); }
+.draft-editor { font-family: var(--mono); line-height: 1.6; }
+.pre-lines { white-space: pre-line; overflow-wrap: anywhere; }
+.figure-preview { display: block; max-width: 100%; max-height: 220px; object-fit: contain; }
+.oa-list { padding-inline-start: 1.3rem; }
+.oa-list li { margin: 12px 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .nav-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-view button { white-space: nowrap; padding-inline: 8px; }
+  .stage-grid { grid-template-columns: 1fr; }
+  .pipeline-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel { padding: 14px; }
+}
