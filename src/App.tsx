@@ -15,6 +15,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { SummaryDialog } from './components/SummaryDialog';
 import { ThemeToggle } from './components/ThemeToggle';
 import { getDemoBundle, getDemoSummary } from './demo';
+import { useBridgeHealth } from './hooks/useBridgeHealth';
 import { useProjects } from './hooks/useProjects';
 import { useReadingList, useSettings } from './hooks/useWorkspace';
 import { useI18n } from './i18n';
@@ -56,10 +57,11 @@ interface OutlinePack {
 
 export default function App() {
   const { locale, t } = useI18n();
-  const { settings, updateSettings, apiKey, config, setApiKey } = useSettings();
+  const { settings, updateSettings, apiKey, config, bridgeConfig, setApiKey } = useSettings();
   const reading = useReadingList();
   const [view, setView] = useState<View>('pipeline');
   const [demoMode, setDemoMode] = useState(false);
+  const bridge = useBridgeHealth(bridgeConfig, demoMode);
   const projects = useProjects();
   const libraryImports = reading.items.filter((item) => item.paper.sources.includes('imported')).map((item) => item.paper);
   const manualRequests = useRef<AbortController | null>(null);
@@ -424,33 +426,59 @@ export default function App() {
                   type="button"
                   aria-current={view === id ? 'page' : undefined}
                   onClick={() => navigate(id)}
-                  data-testid={id === 'library' ? 'nav-library' : undefined}
+                  data-testid={`nav-${id}`}
                 >
                   {t(label)}{id === 'library' && <> <span className="count-pill">{reading.items.length}</span></>}
                 </button>
               ))}
             </nav>
-            <LanguageToggle />
-            <ThemeToggle />
-            <button
-              type="button"
-              className="btn ghost"
-              onClick={() => setSettingsOpen(true)}
-              data-testid="open-settings-btn"
-            >
-              {t('btnSettings')}
-            </button>
-            <p className={demoMode ? 'key-state is-demo' : 'key-state'}>
-              {demoMode ? t('demoActiveBadge') : apiKey.trim() ? t('keySet') : t('keyUnset')}
-            </p>
+            <div className="mast-controls">
+              <LanguageToggle />
+              <ThemeToggle />
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setSettingsOpen(true)}
+                data-testid="open-settings-btn"
+              >
+                {t('btnSettings')}
+              </button>
+              <p
+                className={
+                  demoMode
+                    ? 'key-state is-demo'
+                    : config.provider === 'bridge' && bridge.status === 'connected'
+                      ? 'key-state is-ok'
+                      : 'key-state'
+                }
+              >
+                {demoMode
+                  ? t('demoActiveBadge')
+                  : config.provider === 'bridge'
+                    ? bridge.status === 'connected'
+                      ? t('statusBridgeConnected')
+                      : bridge.status === 'checking'
+                        ? t('statusBridgeChecking')
+                        : t('statusBridgeDisconnected')
+                    : apiKey.trim()
+                      ? t('keySet')
+                      : t('keyUnset')}
+              </p>
+            </div>
           </div>
         </div>
       </header>
       <main id="content" className="wrap">
         {demoMode ? (
-          <DemoBanner onExit={() => exitDemoMode()} />
+          <DemoBanner onExit={() => exitDemoMode()} onOpenSettings={() => setSettingsOpen(true)} />
         ) : view === 'pipeline' || (view === 'search' && !searched) ? (
-          <LocalFirstHero onStartDemo={startDemoMode} onOpenSettings={() => setSettingsOpen(true)} />
+          <LocalFirstHero
+            bridgeStatus={bridge.status}
+            bridgeHasToken={bridge.hasToken}
+            onRecheckBridge={bridge.recheck}
+            onStartDemo={startDemoMode}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
         ) : null}
         {view === 'pipeline' ? (
           <PipelineView
@@ -806,6 +834,8 @@ export default function App() {
           settings={settings}
           config={config}
           demoMode={demoMode}
+          bridgeStatus={bridge.status}
+          onBridgeStatusChange={bridge.syncStatus}
           onSettings={updateSettings}
           onApiKey={setApiKey}
           onClearKey={() => {

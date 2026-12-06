@@ -26,23 +26,81 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('loads app with local-AI hero copy and toggles light/dark theme', async ({ page }) => {
+test('loads app with local-AI hero copy, bridge status chip, privacy note, and light/dark/system theme toggle', async ({ page }) => {
   await page.goto('');
 
   await expect(page).toHaveTitle('毕设文献助手');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   await expect(page.getByRole('heading', { level: 1, name: '毕设文献助手' })).toBeVisible();
-  await expect(page.getByText('用你电脑里已经装好的 AI 写文献综述')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: '用你电脑里已经装好的 AI' })).toBeVisible();
+  await expect(page.getByTestId('hero-privacy-note')).toBeVisible();
 
-  const toggle = page.getByTestId('theme-toggle');
-  const initialTheme = await page.locator('html').getAttribute('data-theme');
-  await toggle.click();
-  const nextTheme = initialTheme === 'dark' ? 'light' : 'dark';
-  await expect(page.locator('html')).toHaveAttribute('data-theme', nextTheme);
+  const chip = page.getByTestId('bridge-status-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute('data-status', 'disconnected');
+  await expect(chip).toContainText('未连接');
 
-  // Persists across reload.
+  // Switch to Dark and verify persistence.
+  await page.getByTestId('theme-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
   await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', nextTheme);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
+
+  // Switch to Light and verify persistence.
+  await page.getByTestId('theme-light').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  // Switch back to System and verify persistence.
+  await page.getByTestId('theme-system').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+});
+
+test('settings highlights local bridge first and bridge chip turns connected via /health', async ({ page }) => {
+  await page.route('http://127.0.0.1:8765/health', (route) => {
+    const auth = route.request().headers().authorization;
+    if (auth === 'Bearer test-bridge-token') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, engine: 'codex', vision: false }),
+      });
+    }
+    return route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { message: '需要正确的桥接令牌。' } }),
+    });
+  });
+
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('settings-local-card')).toBeVisible();
+  const firstOptionValue = await dialog.getByTestId('settings-provider-select').locator('option').first().getAttribute('value');
+  expect(firstOptionValue).toBe('bridge');
+
+  await dialog.getByTestId('switch-to-bridge-btn').click();
+  await dialog.getByTestId('settings-credential-input').fill('test-bridge-token');
+  await dialog.getByTestId('settings-test-btn').click();
+
+  await expect(dialog.getByTestId('settings-notice')).toContainText('桥接服务和令牌验证成功');
+  await expect(dialog.getByTestId('settings-bridge-status')).toHaveAttribute('data-status', 'connected');
+  await expect(dialog.getByTestId('settings-bridge-status')).toContainText('已连接');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  const heroChip = page.getByTestId('bridge-status-chip');
+  await expect(heroChip).toHaveAttribute('data-status', 'connected');
+  await expect(heroChip).toContainText('已连接');
 });
 
 test('demo mode renders real CO2 papers, outline, and summary with zero external AI calls', async ({ page }) => {
@@ -78,6 +136,24 @@ test('demo mode renders real CO2 papers, outline, and summary with zero external
   await expect(dialog).toBeHidden();
 
   expect(aiRequests).toEqual([]);
+});
+
+test('pipeline and results views create a project and support zh/en switching', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('CO2 电催化还原 铜基催化剂');
+  await page.getByTestId('pipeline-prepare-btn').click();
+
+  await expect(page.getByTestId('pipeline-project')).toBeVisible();
+  await expect(page.getByTestId('pipeline-project')).toContainText('CO2 电催化还原 铜基催化剂');
+
+  await page.getByTestId('nav-results').click();
+  await expect(page.getByTestId('results-materials-panel')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: '我的成果' })).toBeVisible();
+
+  await page.getByTestId('lang-toggle').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'My Results' })).toBeVisible();
+  await page.getByTestId('nav-pipeline').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'One-Click Review' })).toBeVisible();
 });
 
 test('adds and removes a paper in the reading list', async ({ page }) => {
@@ -154,9 +230,13 @@ test('toggles Chinese/English language, updates html lang, and persists', async 
 test('renders cleanly on mobile viewport without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('');
+  await expect(page.getByTestId('bridge-status-chip')).toBeVisible();
+  const homeOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(homeOverflow).toBeLessThanOrEqual(1);
+
   await page.getByTestId('try-demo-btn').click();
   await expect(page.getByTestId('paper-card').first()).toBeVisible();
 
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(1);
+  const demoOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(demoOverflow).toBeLessThanOrEqual(1);
 });
