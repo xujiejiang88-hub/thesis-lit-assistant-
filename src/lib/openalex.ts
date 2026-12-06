@@ -1,0 +1,186 @@
+import { reconstructAbstract } from './abstract';
+import { normalizeDoi } from './ids';
+import { asText, hasCjk, plainText, safeHttpUrl } from './text';
+import type { AuthorName, Paper, SearchParams, SortKey } from '../types';
+
+export function openAlexFilter(params: Pick<SearchParams, 'yearFrom' | 'yearTo' | 'minCitations' | 'oaOnly'>): string {
+  const parts = [`publication_year:${params.yearFrom}-${params.yearTo}`];
+  if (params.minCitations > 0) parts.push(`cited_by_count:>${params.minCitations - 1}`);
+  if (params.oaOnly) parts.push('is_oa:true');
+  return parts.join(',');
+}
+
+export function openAlexSort(sort: SortKey): string {
+  if (sort === 'citations') return 'cited_by_count:desc';
+  if (sort === 'year') return 'publication_year:desc';
+  return 'relevance_score:desc';
+}
+
+export function buildOpenAlexUrl(params: SearchParams): string {
+  const url = new URL('https://api.openalex.org/works');
+  url.searchParams.set('search', params.query);
+  url.searchParams.set('filter', openAlexFilter(params));
+  url.searchParams.set('sort', openAlexSort(params.sort));
+  url.searchParams.set('per-page', String(params.perPage));
+  url.searchParams.set('page', String(params.page));
+  url.searchParams.set(
+    'select',
+    [
+      'id',
+      'doi',
+      'display_name',
+      'authorships',
+      'publication_year',
+      'primary_location',
+      'locations',
+      'cited_by_count',
+      'abstract_inverted_index',
+      'open_access',
+      'biblio',
+      'type',
+      'language',
+    ].join(','),
+  );
+  if (params.mailto) url.searchParams.set('mailto', params.mailto);
+  return url.toString();
+}
+
+interface OpenAlexLocation {
+  raw_source_name?: string | null;
+  pdf_url?: string | null;
+  source?: { display_name?: string | null; type?: string | null } | null;
+}
+
+export function splitAuthorDisplayName(name: string): string[] {
+  const trimmed = name.trim();
+  if (!trimmed) return [];
+  const parts = trimmed.split(/\s+/).filter(Boolean);
+  const separateNames = parts.length > 1 && parts.every((part) => hasCjk(part) && !/[A-Za-z0-9]/.test(part));
+  return separateNames ? parts : [trimmed];
+}
+
+export function pickVenue(
+  primary: OpenAlexLocation | null | undefined,
+  locations: OpenAlexLocation[] | null | undefined,
+): string {
+  const journal = (locations ?? []).find((location) => location.source?.type === 'journal');
+  const chosen = journal ?? primary ?? null;
+  const raw = chosen?.raw_source_name?.trim() ?? '';
+  const display = chosen?.source?.display_name?.trim() ?? '';
+  if (raw && hasCjk(raw)) return raw;
+  return display || raw;
+}
+
+interface OpenAlexWork {
+  id?: string;
+  doi?: string | null;
+  display_name?: string;
+  publication_year?: number | null;
+  language?: string | null;
+  type?: string | null;
+  cited_by_count?: number | null;
+  abstract_inverted_index?: Record<string, number[]> | null;
+  open_access?: { is_oa?: boolean; oa_url?: string | null } | null;
+  biblio?: {
+    volume?: string | null;
+    issue?: string | null;
+    first_page?: string | null;
+    last_page?: string | null;
+  } | null;
+  primary_location?: OpenAlexLocation | null;
+  locations?: OpenAlexLocation[] | null;
+  authorships?: Array<{
+    author?: { display_name?: string | null } | null;
+    raw_author_name?: string | null;
+  }> | null;
+}
+
+function pagesOf(first: string | null, last: string | null): string | null {
+  if (first && last && first !== last) return `${first}-${last}`;
+  return first;
+}
+
+function toPaper(work: OpenAlexWork): Paper | null {
+  const title = plainText(work.display_name ?? '');
+  if (!title) return null;
+  const authors: AuthorName[] = [];
+  for (const authorship of work.authorships ?? []) {
+    const rawName = (authorship.author?.display_name || authorship.raw_author_name || '').trim();
+    for (const name of splitAuthorDisplayName(rawName)) {
+      authors.push({ displayName: name, given: null, family: null });
+    }
+  }
+  const doi = normalizeDoi(work.doi);
+  const isOpenAccess = work.open_access?.is_oa === true;
+  const oaUrl = isOpenAccess
+    ? safeHttpUrl(work.open_access?.oa_url || work.primary_location?.pdf_url || null)
+    : null;
+  const firstPage = asText(work.biblio?.first_page);
+  const lastPage = asText(work.biblio?.last_page);
+  return {
+    id: doi ? `doi:${doi}` : `openalex:${work.id || title}`,
+    doi,
+    title,
+    authors,
+    year: typeof work.publication_year === 'number' ? work.publication_year : null,
+    venue: pickVenue(work.primary_location, work.locations),
+    citations: typeof work.cited_by_count === 'number' ? work.cited_by_count : null,
+    abstract: reconstructAbstract(work.abstract_inverted_index),
+    isOpenAccess,
+    oaUrl,
+    volume: asText(work.biblio?.volume),
+    issue: asText(work.biblio?.issue),
+    pages: pagesOf(firstPage, lastPage),
+    language: work.language ?? null,
+    type: work.type ?? null,
+    sources: ['openalex'],
+  };
+}
+
+async function readResponse(url: string): Promise<{ status: number; body: string }> {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(25000),
+    });
+    return { status: response.status, body: await response.text() };
+  } catch (error) {
+    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new Error('请求超时', { cause: error });
+    }
+    throw new Error('浏览器未能完成请求（网络中断或跨域被拒绝）', { cause: error });
+  }
+}
+
+function errorDetail(body: string, status: number): string {
+  try {
+    const data = JSON.parse(body) as { error?: string; message?: string };
+    const detail = data.error || data.message || '';
+    if (detail) return detail.slice(0, 180);
+  } catch {
+    /* The body is not JSON. */
+  }
+  if (status === 429) return '请求过于频繁，或该网络今天的免费额度已经用完';
+  return `HTTP ${status}`;
+}
+
+export function parseOpenAlexBody(body: string): Paper[] {
+  const data = JSON.parse(body) as { results?: OpenAlexWork[] };
+  if (!Array.isArray(data.results)) throw new Error('返回的数据无法解析');
+  return data.results.map(toPaper).filter((paper): paper is Paper => paper !== null);
+}
+
+export async function searchOpenAlex(params: SearchParams): Promise<Paper[]> {
+  let response = await readResponse(buildOpenAlexUrl(params));
+  if (response.status === 400 && response.body.toLowerCase().includes('select')) {
+    const retry = new URL(buildOpenAlexUrl(params));
+    retry.searchParams.delete('select');
+    response = await readResponse(retry.toString());
+  }
+  if (response.status !== 200) throw new Error(errorDetail(response.body, response.status));
+  try {
+    return parseOpenAlexBody(response.body);
+  } catch {
+    throw new Error('返回的数据无法解析');
+  }
+}
