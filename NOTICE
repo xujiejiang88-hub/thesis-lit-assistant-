@@ -45,6 +45,10 @@ Additional CSL / Chinese Bibliography Attribution:
   Used strictly as an optional, lazy-loaded in-browser preview for legal
   Open Access (OA) PDF URLs only.
 
+- PptxGenJS (pptxgenjs)
+  https://github.com/gitbrent/PptxGenJS — MIT License
+  Lazy-loaded in the browser to export editable defense/progress .pptx decks.
+
 - React & React DOM (MIT), Vite (MIT), docx (MIT), fflate (MIT),
   mammoth (BSD-2-Clause), SheetJS/xlsx (Apache-2.0).
 

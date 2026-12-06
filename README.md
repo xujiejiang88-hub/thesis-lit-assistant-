@@ -48,12 +48,19 @@
 
 1. **用你电脑里已经装好的 AI（本地桥接优先 + `/health` 实时状态 + 无缝云端回退）**
    - 首页直接展示本地桥接实时连接状态（`已连接` / `未连接`，调用桥接 `/health` 接口），设置面板将本地桥接置于首位推荐。本地桥接已连接时默认优先使用；如桥接中途不可用且配置了云端 API Key（Grok、DeepSeek、Kimi 等 OpenAI 兼容接口），将自动回退至云端继续执行且不丢失任何手动编辑。
-2. **以人为本的深度干预：7 阶段一键综述流水线 + 持久化提示词 + 即时引导**
-   - 输入课题即可按阶段自动运行或随时在任意阶段点击 **「本步后暂停」** / **「取消」** / **「编辑」** / **「重跑本步」** / **「通过并继续」**；页面显著提示「你始终可以编辑、暂停或重跑任一步」。
-   - **脏编辑保护（Dirty-edit / `userOverride`）**：检索前修改查询词、筛选后增删或上移/下移重排文献、手动修改单篇总结或综述大纲/正文时，系统都会打上「已手动修改 · 已保护」标记，后续恢复或补跑不会静默覆盖你的改动。
-   - **单篇 / 单节深度加工（证据门控）**：支持 **「重新生成」** 单篇总结、**「改写 / 重生成本节」**（只重写指定小节并保持其余章节不变），以及 **「加深这一篇」** / **「加深这一节」**（严格仅基于真实摘要与已合法获取的 OA 文本输出研究问题、方法、发现、局限性与课题关联，绝不编造新文献）。
-   - **可编辑且自动持久化的提示词与运行中引导**：在「设置」中可自定义全局系统提示词、综述写作要求与各阶段独立提示词并一键「恢复默认」；在流水线顶部可直接通过 **「按这个要求继续：…」** 实时向当前/下一阶段传递要求，并以通俗中文实时显示模型正在做什么。
-   - 支持上传实验数据表（CSV / XLSX）、文稿（DOCX / MD / TXT）或图表，在「我的成果」中整理关键发现并为每条讨论论断匹配经过摘要原文核对的文献证据。详见 [一键综述与我的成果指南 `docs/pipeline.md`](docs/pipeline.md)。
+2. **以人为本的六阶段论文 AI 工作流（① 应用内主流程）+ 持久化工作流提示词**
+   - 上传原始论文材料与数据（草稿 DOCX/MD/TXT、表格 CSV/XLSX、图表图片与已导入题录）及课题，按 6 个可视化阶段推进，每一步均支持 **编辑 / 跳过 / 重跑本步 / 通过并继续 / 按这个要求继续 / 暂停 / 脏编辑保护**：
+     1. **材料接入与 AI 校正**：整理并规范化上传资料与数据缺口，绝不编造论文或实验数据。
+     2. **多源文献检索**：自选内置来源（OpenAlex、Crossref、已导入知网/RIS/BibTeX、可选 Semantic Scholar）与优先级顺序，提供可一键采纳或修改的 **`[AI推荐]`** 建议；谷歌学术与知网仅提供官方检索页深链按钮，绝不抓取。
+     3. **排版、引文与校订**：中文毕业论文结构（题目、摘要、关键词、分节正文）+ GB/T 7714-2015 自动参考文献，支持分节改写与证据门控核验。
+     4. **图表、结构化表格与答辩 PPT**：基于用户真实数据生成三线表、SVG 数据图与答辩幻灯片提纲，支持替换任意图片或页面，并按需懒加载 MIT `pptxgenjs` 导出 **`.pptx`**。
+     5. **诚实质量审校（绝非「降AI」或「规避查重」）**：标记无文献支撑论断、高相似重复段落、缺漏/越界引用，引导作者在保留原意与真实引用的前提下自行修改；**明确不提供绕过知网/维普/Turnitin 查重或 AI 检测器的功能**。
+     6. **双版本导出**：
+        - **正式版（`正式版-论文交付包.zip`）**：干净的中文论文 `.docx`（含三线表、嵌入图表、上标引文与 GB/T 7714 参考文献）+ `.md` + 可选 `.pptx` + 题录文件。
+        - **AI 协作版（`AI协作版-交接包.zip`）**：面向 Gemini / Grok / ChatGPT / Codex / Claude 等智能体的透明结构化交接包（`ai-handoff.json`、`ai-handoff.md` 与 `continuation-prompt.txt`，含课题、真实文献源、证据链论断、大纲、未处理质量问题与续写提示词），绝非规避检测工具。
+   - **可编辑且自动持久化的工作流提示词**：在「设置」中可自定义系统提示词、工作流总体要求与各阶段独立提示词并一键「恢复默认」。
+3. **跨工具便携 Agent Skill（② 离线/CLI 同款工作流）**
+   - 仓库内置 **[`skills/thesis-workflow/SKILL.md`](skills/thesis-workflow/SKILL.md)** 及零依赖校验脚本 `skills/thesis-workflow/scripts/check-handoff.mjs`，可直接在 **Codex / Antigravity / Cursor / Claude** 等任意通用智能体中脱离网页运行同一套六阶段工作流（复用 OpenAlex / Crossref / Unpaywall / citation-js / 本地桥接，遵守相同的引文门控、无抓取与不降AI红线）。
 3. **零密钥演示模式（内置真实 OpenAlex 论文）**
    - 点击「体验演示（无需密钥）」即可载入「CO2 电催化还原 铜基催化剂」主题的 **7 篇真实 OpenAlex 论文**（含 *Chemical Reviews*、*Science*、*I&ECR*、*Nature Catalysis* 与中文期刊《清洁能源科学与技术》的真实 DOI 与摘要），以及明确标有「示例数据」的检索词、单篇总结与综述提纲。演示模式下不发送任何外部 AI 网络请求。
 4. **多源开放学术检索、检后即时排序筛选、合规外链与题录导入**
@@ -210,7 +217,7 @@ A：可以。安装为 PWA 或访问过一次后，Service Worker 会缓存前�
 ### Key Features
 
 1. **Local-AI First (Codex / Antigravity / Grok local bridge + `/health` status chip)**: Landing hero displays live bridge connection status (`Connected` / `Disconnected`) via `/health`, and Settings highlights the local bridge first so you can reuse your signed-in local CLI without an extra cloud API key (cloud API keys remain an optional fallback).
-2. **One-Click Review Pipeline & My Results Evidence Matcher**: Run automatic or stage-by-stage bilingual search, screening, summaries, citation-verified review synthesis, Unpaywall OA lookups, and DOCX / Markdown / GB/T 7714 / BibTeX / RIS / ZIP exports. Upload CSV/XLSX/DOCX/MD/TXT or figures in **My Results** to match discussion claims against verified abstracts (see [`docs/pipeline.md`](docs/pipeline.md)).
+2. **6-Stage Thesis AI Workflow + Portable Agent Skill (`skills/thesis-workflow/SKILL.md`)**: Upload raw thesis materials (drafts, notes, CSV/XLSX, figures, imported references) and step through six human-intervenable stages (Edit / Skip / Rerun / Approve & Continue / Mid-run Steering / Dirty-Edit Protection): Ingest & Normalize → Multi-Source Search with user priority + `[AI推荐]` + Scholar/CNKI deep links only → Chinese Thesis Typesetting + GB/T 7714 → Three-Line Tables, Charts & lazy-loaded `.pptx` Defense Slides → **Honest Quality Review** (unsupported claims, repeated passages, missing citations — explicitly **NO** AI-detector or plagiarism-checker evasion) → **Two-Package Export** (**Formal** DOCX/MD/PPTX + **AI Collaboration** structured JSON/MD handoff & continuation prompt for Gemini/Grok/ChatGPT/Codex/Claude). The same workflow is also packaged as a generic portable Agent Skill at [`skills/thesis-workflow/SKILL.md`](skills/thesis-workflow/SKILL.md).
 3. **Key-Free Demo Mode**: Bundled snapshot of 7 real OpenAlex papers (real DOIs, authors, venues, citation counts, and abstracts) plus clearly labeled *"Sample Data"* keywords, summaries, and outline. Makes zero external AI network requests.
 4. **Real Open Literature Search & Reference Imports**: Queries OpenAlex (primary), Crossref (secondary), and optional Semantic Scholar; supports RIS, EndNote, NoteExpress, RefWorks, and bulk DOI resolution into your local Reading List and projects.
 5. **Bilingual UI, Light (Sand) / Dark / System Toggle & Offline-Shell PWA**: Persisted `zh` / `en` switch updating `<html lang>`, 3-way Light / Dark / System theme control, and Workbox app-shell caching with `NetworkOnly` policy for all external APIs.
@@ -279,6 +286,7 @@ src/i18n/           Typed zh/en dictionaries and React context
 src/theme/          Light (Sand) / Dark theme manager (system default + toggle)
 src/lib/            OpenAlex/Crossref/S2 search, dedupe, GB/T 7714, BibTeX, citation guard
 src/components/     UI panels, dialogs, reading list, toggles, banners
+skills/             Portable Agent Skill (skills/thesis-workflow/SKILL.md + validator)
 e2e/                Deterministic Playwright Chromium end-to-end tests
 docs/               Screenshots & repo metadata suggestions
 .github/            CI workflow, GitHub Pages deploy, Issue & PR templates
