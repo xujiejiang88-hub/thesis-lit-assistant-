@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { askJson } from './llm';
-import { backendUrl, PROVIDERS } from './providers';
+import { askJson, checkBridgeHealth } from './llm';
+import { backendModel, backendUrl, PROVIDERS, resolveModelRoute } from './providers';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,4 +25,21 @@ it('retries rate limits and retries without JSON mode for older compatible provi
   expect(call[0]).toBe('https://api.example.org/v1/chat/completions');
   expect(call[1].redirect).toBe('error');
   expect(JSON.parse(String(call[1].body))).not.toHaveProperty('response_format');
+});
+
+it('normalizes litellm-style provider/model routes and reads bridge /health engine info', async () => {
+  expect(resolveModelRoute({ provider: 'grok', model: 'xai/grok-4.7' })).toEqual({
+    provider: 'grok',
+    model: 'grok-4.7',
+    strippedPrefix: 'xai',
+  });
+  expect(backendModel({ provider: 'deepseek', model: 'deepseek/deepseek-flash' })).toBe('deepseek-flash');
+  expect(backendModel({ provider: 'custom', model: 'ollama/qwen2.5:14b' })).toBe('qwen2.5:14b');
+  expect(backendModel({ provider: 'custom', model: 'openrouter/meta-llama/llama-3' })).toBe('openrouter/meta-llama/llama-3');
+
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(
+    Response.json({ ok: true, engine: 'agy', vision: false }),
+  ));
+  const health = await checkBridgeHealth({ ...PROVIDERS.bridge, provider: 'bridge', apiKey: 'bridge-token' });
+  expect(health).toEqual({ ok: true, engine: 'agy', vision: false });
 });

@@ -435,7 +435,7 @@ a:hover {
   font-weight: 600;
 }
 
-/* Quiet Grok-Bot-inspired surfaces (~18px bubble radius) */
+/* Quiet card surfaces (~18px radius) */
 .panel,
 .paper,
 .empty,
@@ -1086,6 +1086,88 @@ textarea {
   background: var(--warn-soft);
   border-color: transparent;
   color: var(--warn-ink);
+}
+
+.badge.unsupported {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 32%, transparent);
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.bridge-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.provider-badges {
+  margin-top: 6px;
+}
+
+.claim-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.claim-header-row h4 {
+  margin: 0;
+}
+
+.stage-progress-head {
+  display: grid;
+  gap: 6px;
+}
+
+.stage-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--pane-subtle);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.stage-progress-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  transition: width 220ms ease;
+}
+
+.stage-step-desc {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.pdf-preview-body {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pdf-canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r-10);
+  background: #ffffff;
 }
 
 .badges,

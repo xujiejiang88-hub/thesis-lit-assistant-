@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { testConnection } from '../lib/llm';
+import { checkBridgeHealth } from '../lib/llm';
 import type { LlmConfig } from '../lib/providers';
 
 export type BridgeStatus = 'disconnected' | 'checking' | 'connected';
@@ -7,6 +7,7 @@ export type BridgeStatus = 'disconnected' | 'checking' | 'connected';
 interface CheckResult {
   key: string;
   status: 'connected' | 'disconnected';
+  engine: string | null;
 }
 
 export function useBridgeHealth(bridgeConfig: LlmConfig, demoMode: boolean) {
@@ -20,12 +21,16 @@ export function useBridgeHealth(bridgeConfig: LlmConfig, demoMode: boolean) {
   useEffect(() => {
     if (!canCheck) return;
     const controller = new AbortController();
-    void testConnection(bridgeConfig, controller.signal)
-      .then(() => {
-        if (!controller.signal.aborted) setResult({ key: checkKey, status: 'connected' });
+    void checkBridgeHealth(bridgeConfig, controller.signal)
+      .then((info) => {
+        if (!controller.signal.aborted) {
+          setResult({ key: checkKey, status: 'connected', engine: info.engine });
+        }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ key: checkKey, status: 'disconnected' });
+        if (!controller.signal.aborted) {
+          setResult({ key: checkKey, status: 'disconnected', engine: null });
+        }
       });
     return () => controller.abort();
   }, [canCheck, bridgeConfig, checkKey]);
@@ -36,16 +41,18 @@ export function useBridgeHealth(bridgeConfig: LlmConfig, demoMode: boolean) {
       ? result.status
       : 'checking';
 
+  const engine = status === 'connected' && result?.key === checkKey ? result.engine : null;
+
   const recheck = useCallback(() => {
     setAttempt((prev) => prev + 1);
   }, []);
 
   const syncStatus = useCallback(
-    (next: 'connected' | 'disconnected') => {
-      setResult({ key: checkKey, status: next });
+    (next: 'connected' | 'disconnected', nextEngine: string | null = null) => {
+      setResult({ key: checkKey, status: next, engine: next === 'connected' ? nextEngine : null });
     },
     [checkKey],
   );
 
-  return { status, hasToken: Boolean(trimmedKey), recheck, syncStatus };
+  return { status, engine, hasToken: Boolean(trimmedKey), recheck, syncStatus };
 }

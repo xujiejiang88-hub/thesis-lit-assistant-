@@ -1,9 +1,59 @@
 export const PROVIDERS = {
-  grok: { label: 'Grok（xAI）', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.7', vision: true },
-  deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', vision: true },
-  kimi: { label: 'Kimi（Moonshot）', baseUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro', vision: true },
-  custom: { label: '自定义 OpenAI 兼容接口', baseUrl: '', model: '', vision: false },
-  bridge: { label: '本地桥接（Codex / Antigravity / Grok CLI）', baseUrl: 'http://127.0.0.1:8765/v1', model: 'local-cli', vision: false },
+  grok: {
+    label: 'Grok（xAI）',
+    baseUrl: 'https://api.x.ai/v1',
+    model: 'grok-4.7',
+    vision: true,
+    isLocal: false,
+    supportsJsonMode: true,
+    supportsReasoningEffort: true,
+    supportsThinking: false,
+    openaiCompatible: true,
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com',
+    model: 'deepseek-flash',
+    vision: true,
+    isLocal: false,
+    supportsJsonMode: true,
+    supportsReasoningEffort: false,
+    supportsThinking: true,
+    openaiCompatible: true,
+  },
+  kimi: {
+    label: 'Kimi（Moonshot）',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'kimi-k3.1-pro',
+    vision: true,
+    isLocal: false,
+    supportsJsonMode: true,
+    supportsReasoningEffort: true,
+    supportsThinking: false,
+    openaiCompatible: true,
+  },
+  custom: {
+    label: '自定义 OpenAI 兼容接口',
+    baseUrl: '',
+    model: '',
+    vision: false,
+    isLocal: false,
+    supportsJsonMode: true,
+    supportsReasoningEffort: false,
+    supportsThinking: false,
+    openaiCompatible: true,
+  },
+  bridge: {
+    label: '本地桥接（Codex / Antigravity / Grok CLI）',
+    baseUrl: 'http://127.0.0.1:8765/v1',
+    model: 'local-cli',
+    vision: false,
+    isLocal: true,
+    supportsJsonMode: false,
+    supportsReasoningEffort: false,
+    supportsThinking: false,
+    openaiCompatible: true,
+  },
 } as const;
 
 export type Provider = keyof typeof PROVIDERS;
@@ -19,12 +69,46 @@ export interface LlmConfig extends Backend {
   apiKey: string;
 }
 
-export function backendModel(config: Pick<LlmConfig, 'provider' | 'model'>): string {
-  const configured = config.model.trim();
-  if (config.provider === 'deepseek' && ['deepseek-chat', 'deepseek-reasoner'].includes(configured)) {
-    return PROVIDERS.deepseek.model;
+const PROVIDER_MODEL_PREFIXES: Record<Provider, readonly string[]> = {
+  grok: ['xai/', 'grok/'],
+  deepseek: ['deepseek/'],
+  kimi: ['moonshot/', 'kimi/'],
+  custom: ['openai/', 'ollama/'],
+  bridge: ['bridge/', 'local/'],
+};
+
+/**
+ * LiteLLM-inspired model route normalization: strips redundant `provider/` prefixes
+ * (e.g. `xai/grok-4.7` -> `grok-4.7`, `deepseek/deepseek-flash` -> `deepseek-flash`,
+ * `ollama/qwen2.5` -> `qwen2.5`) while preserving unknown org/model IDs for routers.
+ */
+export function resolveModelRoute(config: Pick<LlmConfig, 'provider' | 'model'>): {
+  provider: Provider;
+  model: string;
+  strippedPrefix: string | null;
+} {
+  const raw = config.model.trim();
+  let model = raw;
+  let strippedPrefix: string | null = null;
+  for (const prefix of PROVIDER_MODEL_PREFIXES[config.provider]) {
+    if (raw.toLowerCase().startsWith(prefix)) {
+      model = raw.slice(prefix.length).trim();
+      strippedPrefix = prefix.slice(0, -1);
+      break;
+    }
   }
-  return configured || PROVIDERS[config.provider].model;
+  if (config.provider === 'deepseek' && ['deepseek-chat', 'deepseek-reasoner'].includes(model)) {
+    model = PROVIDERS.deepseek.model;
+  }
+  return {
+    provider: config.provider,
+    model: model || PROVIDERS[config.provider].model,
+    strippedPrefix,
+  };
+}
+
+export function backendModel(config: Pick<LlmConfig, 'provider' | 'model'>): string {
+  return resolveModelRoute(config).model;
 }
 
 export function supportsVision(config: Pick<LlmConfig, 'provider' | 'model' | 'vision'>): boolean {

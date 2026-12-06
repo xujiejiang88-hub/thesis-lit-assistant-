@@ -6,7 +6,7 @@ import { projectSearch } from './pipeline';
 import { paperEvidence } from './pipelineAi';
 import { projectReferences, type Project } from './pipelineModel';
 import { supportsVision, type LlmConfig } from './providers';
-import { checkMatches, parseResults, type EvidenceMatch, type ResultClaim } from './resultsModel';
+import { checkMatches, claimCitation, parseResults, type EvidenceMatch, type ResultClaim } from './resultsModel';
 import { searchPapers } from './search';
 import type { Paper } from '../types';
 
@@ -127,8 +127,20 @@ export async function matchResults(
   }
 
   signal.throwIfAborted();
+  // Hard evidence gate (PaperQA / OpenScholar pattern): re-verify every stored match
+  // against the verified corpus abstracts so no invented paper or unverified quote persists.
+  const corpusList = [...corpus.values()];
+  for (const claim of results.claims) {
+    const verified = claimCitation(claim, corpusList);
+    claim.matches = verified.matches.map(({ paperId, relation, quote, reason }) => ({
+      paperId,
+      relation,
+      quote,
+      reason,
+    }));
+  }
   const usedIds = new Set(results.claims.flatMap((claim) => claim.matches.map((match) => match.paperId)));
-  const matchedPapers = [...corpus.values()].filter((paper) => usedIds.has(paper.id));
+  const matchedPapers = corpusList.filter((paper) => usedIds.has(paper.id));
   // Keep matched records even if the review selection is edited later.
   return { results, resultPapers: matchedPapers };
 }

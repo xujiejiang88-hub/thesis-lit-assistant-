@@ -1,128 +1,43 @@
-import { normalizeDoi } from './ids';
-import { hasCjk, plainText, tightenCjk } from './text';
+import {
+  createCite,
+  GBT7714_STYLE_ID,
+  referenceIsChinese,
+  toCslItem,
+  type CslAuthor,
+  type ReferenceInput,
+} from './csl';
 
-export interface CslAuthor {
-  displayName: string;
-  given?: string | null;
-  family?: string | null;
-}
+export type { CslAuthor, ReferenceInput };
 
-export interface ReferenceInput {
-  authors: CslAuthor[];
-  title: string;
-  venue?: string | null;
-  year?: number | null;
-  volume?: string | null;
-  issue?: string | null;
-  pages?: string | null;
-  doi?: string | null;
-  language?: string | null;
-  type?: string | null;
-}
-
-function referenceIsChinese(input: ReferenceInput): boolean {
-  const language = (input.language ?? '').toLowerCase();
-  if (language.startsWith('zh')) return true;
-  return hasCjk(input.title);
-}
-
-function authorIsChinese(author: CslAuthor): boolean {
-  return hasCjk(author.displayName) || hasCjk(author.family ?? '') || hasCjk(author.given ?? '');
-}
-
-function displayOf(author: CslAuthor): string {
-  if (author.displayName.trim()) return author.displayName.trim();
-  return `${author.family ?? ''}${author.given ?? ''}`.trim();
-}
-
-function formatWesternName(author: CslAuthor): string {
-  let family = (author.family ?? '').trim();
-  let given = (author.given ?? '').trim();
-  if (!family) {
-    const parts = author.displayName.replace(/\./g, ' ').split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return '';
-    const last = parts[parts.length - 1] ?? '';
-    if (parts.length === 1) return last.toUpperCase();
-    family = last;
-    given = parts.slice(0, -1).join(' ');
-  }
-  const initials = given
-    .replace(/\./g, ' ')
-    .split(/[\s-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase())
-    .filter(Boolean)
-    .join(' ');
-  const familyText = family.replace(/\./g, '').toUpperCase();
-  return initials ? `${familyText} ${initials}` : familyText;
-}
-
-function formatOne(author: CslAuthor): string {
-  if (authorIsChinese(author)) return tightenCjk(displayOf(author));
-  return formatWesternName(author);
-}
-
-function formatAuthors(authors: CslAuthor[], chineseReference: boolean): string {
-  const names = authors.map(formatOne).filter((name) => name.length > 0);
-  if (names.length === 0) return chineseReference ? '佚名' : 'ANON';
-  if (names.length <= 3) return names.join(', ');
-  const suffix = chineseReference ? '等' : 'et al.';
-  return `${names.slice(0, 3).join(', ')}, ${suffix}`;
-}
-
-function typeMarker(type?: string | null): string {
-  const value = (type ?? '').toLowerCase();
-  if (value.includes('dissertation') || value.includes('thesis')) return 'D';
-  if (value.includes('book-chapter') || value === 'book' || value.includes('monograph')) return 'M';
-  if (value.includes('proceedings') || value.includes('conference-paper')) return 'C';
-  return 'J';
-}
-
-function volumeIssue(volume?: string | null, issue?: string | null): string {
-  const vol = volume?.trim() ?? '';
-  const iss = issue?.trim() ?? '';
-  if (vol && iss) return `${vol}(${iss})`;
-  if (vol) return vol;
-  if (iss) return `(${iss})`;
-  return '';
-}
-
-function normalizePages(pages?: string | null): string {
-  if (!pages) return '';
-  return pages.trim().replace(/\s*[–—-]\s*/g, '-');
+function stripNumberPrefix(entry: string): string {
+  return entry.replace(/^\[\d+\]\s*/, '').replace(/\s+/g, ' ').trim();
 }
 
 /**
- * GB/T 7714-2015 journal reference.
- * Western personal names are family name in capitals plus initials, with the abbreviation dots omitted.
- * More than three authors keep the first three, then "等" for a Chinese reference or "et al." for any other.
+ * Formats a single reference according to the vendored GB/T 7714-2015 numeric CSL
+ * (vendor/csl/china-national-standard-gb-t-7714-2015-numeric.csl) via citation-js.
+ *
+ * Chinese references render with zh-CN locale ("等" after 3 authors);
+ * non-Chinese references render with en-US locale ("et al." after 3 authors).
  */
 export function formatGbt7714(input: ReferenceInput): string {
   const chinese = referenceIsChinese(input);
-  const authors = formatAuthors(input.authors, chinese);
-  const title = plainText(input.title) || (chinese ? '无题名' : 'Untitled');
-  const marker = typeMarker(input.type);
-  const head = `${authors}${authors.endsWith('.') ? ' ' : '. '}${title}[${marker}]`;
-  const venue = plainText(input.venue ?? '');
-  const year = input.year && input.year > 0 ? String(input.year) : '';
-  const vol = volumeIssue(input.volume, input.issue);
-  const pages = normalizePages(input.pages);
-  let published = '';
-  if (year && vol && pages) published = `${year}, ${vol}: ${pages}`;
-  else if (year && vol) published = `${year}, ${vol}`;
-  else if (year && pages) published = `${year}: ${pages}`;
-  else if (year) published = year;
-  else if (vol && pages) published = `${vol}: ${pages}`;
-  else if (vol) published = vol;
-  else if (pages) published = pages;
-
-  const tail = [venue, published].filter((part) => part.length > 0);
-  let result = tail.length > 0 ? `${head}. ${tail.join(', ')}.` : `${head}.`;
-  const doi = normalizeDoi(input.doi);
-  if (doi) result += ` DOI:${doi}.`;
-  return result;
+  const lang = chinese ? 'zh-CN' : 'en-US';
+  const item = toCslItem(input, { id: 'ref-1', allowAnonymous: true });
+  const cite = createCite([item]);
+  const formatted = cite.format('bibliography', {
+    format: 'text',
+    template: GBT7714_STYLE_ID,
+    lang,
+  }) as string;
+  return stripNumberPrefix(formatted);
 }
 
-export function formatGbtList(items: ReferenceInput[]): string {
+/**
+ * Formats a numbered GB/T 7714-2015 reference list using citation-js + vendored CSL.
+ * Each item respects its own language locale so mixed Chinese/English thesis bibliographies
+ * use "等" for Chinese works and "et al." for English works.
+ */
+export function formatGbtList(items: readonly ReferenceInput[]): string {
   return items.map((item, index) => `[${index + 1}] ${formatGbt7714(item)}`).join('\n');
 }

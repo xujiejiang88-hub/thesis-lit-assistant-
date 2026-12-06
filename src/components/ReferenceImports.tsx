@@ -98,7 +98,7 @@ export function ReferenceImports({ email, projectName, disabled, onImport }: Pro
         {t('importFileLabel')}
         <input
           type="file"
-          accept=".ris,.enw,.xml,.net,.txt"
+          accept=".bib,.ris,.enw,.xml,.net,.txt"
           disabled={disabled || loading}
           onChange={(event) => {
             const file = event.target.files?.[0];

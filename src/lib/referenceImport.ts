@@ -1,4 +1,5 @@
 import type { AuthorName, Paper } from '../types';
+import { createCite, cslItemToPaper } from './csl';
 import { normalizeDoi, normalizeTitle } from './ids';
 import { hasCjk, plainText, safeHttpUrl } from './text';
 
@@ -85,7 +86,75 @@ function collect(records: Fields[]): ImportReport {
   return { papers, rejected: records.length - papers.length };
 }
 
+/**
+ * Parses BibTeX / BibLaTeX records via @citation-js/plugin-bibtex.
+ */
+export function parseBibTeXReferences(text: string): ImportReport {
+  const trimmed = text.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) return { papers: [], rejected: 0 };
+  try {
+    const cite = createCite(trimmed);
+    const rows = Array.isArray(cite.data) ? (cite.data as Record<string, unknown>[]) : [];
+    const papers = rows.map(cslItemToPaper).filter((paper): paper is Paper => paper !== null);
+    return { papers, rejected: Math.max(0, rows.length - papers.length) };
+  } catch {
+    return { papers: [], rejected: 0 };
+  }
+}
+
+function looksLikeBibTeX(text: string): boolean {
+  return /(?:^|\n)\s*@[A-Za-z]+\s*\{[^,\n]+,/.test(text);
+}
+
+function looksLikePureRis(text: string): boolean {
+  return /(?:^|\n)\s*TY\s{1,4}-/.test(text) && /(?:^|\n)\s*ER\s*-/.test(text);
+}
+
+/**
+ * Parses BibTeX (via @citation-js/plugin-bibtex), RIS (via @citation-js/plugin-ris
+ * with multi-line/missing-title fidelity), EndNote Tagged, NoteExpress, RefWorks,
+ * and named CNKI plain-text exports.
+ */
 export function parseTaggedReferences(text: string): ImportReport {
+  const normalized = text.replace(/^\uFEFF/, '');
+  if (looksLikeBibTeX(normalized)) {
+    const bibReport = parseBibTeXReferences(normalized);
+    if (bibReport.papers.length > 0 || bibReport.rejected > 0) return bibReport;
+  }
+
+  // For pure RIS, use @citation-js/plugin-ris while preserving multi-line abstracts & rejected counts.
+  if (looksLikePureRis(normalized)) {
+    const fallback = parseTaggedLines(normalized);
+    try {
+      const cite = createCite(normalized);
+      const rows = Array.isArray(cite.data) ? (cite.data as Record<string, unknown>[]) : [];
+      const cslPapers = rows.map(cslItemToPaper).filter((paper): paper is Paper => paper !== null);
+      if (cslPapers.length === fallback.papers.length && cslPapers.length > 0) {
+        // Merge multi-line abstracts and preserved venue/pages from fallback when RIS plugin truncates continuation lines.
+        const merged = cslPapers.map((paper, index) => {
+          const fb = fallback.papers[index];
+          if (!fb) return paper;
+          return {
+            ...paper,
+            abstract: fb.abstract.length > paper.abstract.length ? fb.abstract : paper.abstract,
+            venue: paper.venue || fb.venue,
+            pages: paper.pages || fb.pages,
+            type: fb.type || paper.type,
+            recordUrl: paper.recordUrl || fb.recordUrl,
+          };
+        });
+        return { papers: merged, rejected: fallback.rejected };
+      }
+    } catch {
+      // Fall through to line-based parser when RIS contains custom/non-standard tags.
+    }
+    return fallback;
+  }
+
+  return parseTaggedLines(normalized);
+}
+
+function parseTaggedLines(text: string): ImportReport {
   const records: Fields[] = [];
   let fields: Fields = {};
   let continuation: string[] | undefined;
@@ -98,7 +167,7 @@ export function parseTaggedReferences(text: string): ImportReport {
     continuation = undefined;
     titleTag = undefined;
   }
-  for (const line of text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
+  for (const line of text.split(/\r\n?|\n/)) {
     if (/^\s*ER\s*-/.test(line)) {
       flush();
       continue;

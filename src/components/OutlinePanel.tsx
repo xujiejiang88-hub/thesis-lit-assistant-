@@ -1,5 +1,5 @@
 import { useI18n } from '../i18n';
-import { outlineToPlainText, type LiteratureOutline } from '../lib/citations';
+import { hasValidCitation, outlineToPlainText, type LiteratureOutline } from '../lib/citations';
 import { copyText } from '../lib/download';
 import { formatGbt7714, formatGbtList } from '../lib/gbt7714';
 import type { Paper } from '../types';
@@ -130,13 +130,36 @@ export function OutlinePanel({
               {t('outlineUnknownDoiWarn', { dois: outline.unknownDois.join(', ') })}
             </p>
           ) : null}
+          {outline.sections.some((section) =>
+            section.bullets.some((bullet) => !hasValidCitation(bullet, outlinePapers.length)),
+          ) ? (
+            <p className="callout warn" role="status" data-testid="outline-unsupported-warn">
+              {t('outlineUnsupportedWarn', {
+                count: outline.sections.reduce(
+                  (acc, section) =>
+                    acc + section.bullets.filter((bullet) => !hasValidCitation(bullet, outlinePapers.length)).length,
+                  0,
+                ),
+              })}
+            </p>
+          ) : null}
           {outline.sections.map((section, index) => (
             <section key={`${section.heading}-${index}`}>
               <h4>{section.heading}</h4>
               <ul>
-                {section.bullets.map((bullet, bulletIndex) => (
-                  <li key={`${bulletIndex}-${bullet.slice(0, 24)}`}>{bullet}</li>
-                ))}
+                {section.bullets.map((bullet, bulletIndex) => {
+                  const supported = hasValidCitation(bullet, outlinePapers.length);
+                  return (
+                    <li key={`${bulletIndex}-${bullet.slice(0, 24)}`}>
+                      {bullet}{' '}
+                      {!supported ? (
+                        <span className="badge unsupported" data-testid="outline-unsupported-badge">
+                          {t('outlineUnsupportedBadge')}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))}

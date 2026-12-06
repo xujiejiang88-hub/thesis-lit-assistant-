@@ -120,6 +120,9 @@ test('demo mode renders real CO2 papers, outline, and summary with zero external
   await expect(cards).toHaveCount(7);
   await expect(cards.first()).toContainText('Progress and Perspectives of Electrochemical CO2 Reduction on Copper');
   await expect(cards.first()).toContainText('10.1021/acs.chemrev.8b00705');
+  // Legal OA PDF paper (#2, PMC PDF) exposes optional pdf.js preview button; non-OA paper (#6) does not.
+  await expect(cards.nth(1).getByTestId('preview-oa-pdf-btn')).toBeVisible();
+  await expect(cards.nth(5).getByTestId('preview-oa-pdf-btn')).toHaveCount(0);
   await expect(cards.nth(6)).toContainText('碳和二氧化硅包裹的无定形CuO混合材料');
 
   // Outline is shown and marked as sample data.
@@ -189,7 +192,7 @@ test('downloads GB/T 7714 references file', async ({ page }) => {
   expect(filePath).toBeTruthy();
   const content = await readFile(filePath!, 'utf8');
   expect(content).toContain('[1]');
-  expect(content).toContain('[J]');
+  expect(content).toMatch(/\[J(?:\/OL)?\]/);
   expect(content).toContain('Chemical Reviews, 2019');
   expect(content).toContain('清洁能源科学与技术, 2024');
 });

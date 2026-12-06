@@ -4,6 +4,7 @@ import { Button } from './Button';
 
 interface LocalFirstHeroProps {
   bridgeStatus: BridgeStatus;
+  bridgeEngine?: string | null;
   bridgeHasToken: boolean;
   onRecheckBridge: () => void;
   onStartDemo: () => void;
@@ -12,6 +13,7 @@ interface LocalFirstHeroProps {
 
 export function LocalFirstHero({
   bridgeStatus,
+  bridgeEngine = null,
   bridgeHasToken,
   onRecheckBridge,
   onStartDemo,
@@ -21,7 +23,9 @@ export function LocalFirstHero({
 
   const statusText =
     bridgeStatus === 'connected'
-      ? t('bridgeChipConnected')
+      ? bridgeEngine
+        ? `${t('bridgeChipConnected')} · ${bridgeEngine}`
+        : t('bridgeChipConnected')
       : bridgeStatus === 'checking'
         ? t('bridgeChipChecking')
         : t('bridgeChipDisconnected');

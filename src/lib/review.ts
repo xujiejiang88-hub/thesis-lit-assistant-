@@ -1,9 +1,14 @@
 import type { Paper } from '../types';
-import { sanitizeCitations, type CitationCheck } from './citations';
+import { findUnsupportedParagraphs, sanitizeCitations, type CitationCheck } from './citations';
 import { clip, objectOf, stringList } from './llmJson';
 
+export const UNSUPPORTED_CLAIM_TAG = '无文献支撑';
+
 export function verifyReview(markdown: string, papers: readonly Paper[]): CitationCheck {
-  // A typed or generated bibliography is replaced by the record-backed list at export.
+  // PaperQA / OpenScholar-inspired hard gate:
+  // 1) Strip any model-invented bibliography section (always replaced by real record-backed list at export).
+  // 2) Strip out-of-range citation numbers and unknown DOIs so no invented papers survive.
+  // 3) Audit every substantive paragraph for at least one valid citation, flagging uncited claims as unsupported.
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const stripped: string[] = [];
   let bibliographyDepth: number | null = null;
@@ -20,10 +25,12 @@ export function verifyReview(markdown: string, papers: readonly Paper[]): Citati
   }
   const result = sanitizeCitations(stripped.join('\n'), papers.length, papers.flatMap((paper) => paper.doi ? [paper.doi] : []));
   const unknown = new Set(result.unknownDois);
+  const cleanedText = result.text.replace(/(?:https?:\/\/(?:dx\.)?doi\.org\/|\bDOI\s*[:：]\s*)?(10\.\d{4,9}\/[^\s\])>,;，。]+)/gi,
+    (full, doi: string) => unknown.has(doi.toLowerCase().replace(/[.,;]+$/, '')) ? '' : full);
   return {
     ...result,
-    text: result.text.replace(/(?:https?:\/\/(?:dx\.)?doi\.org\/|\bDOI\s*[:：]\s*)?(10\.\d{4,9}\/[^\s\])>,;，。]+)/gi,
-      (full, doi: string) => unknown.has(doi.toLowerCase().replace(/[.,;]+$/, '')) ? '' : full),
+    text: cleanedText,
+    unsupportedClaims: findUnsupportedParagraphs(cleanedText, papers.length),
   };
 }
 

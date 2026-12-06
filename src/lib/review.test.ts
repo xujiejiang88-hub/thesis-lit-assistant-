@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseTaggedReferences } from './referenceImport';
 import { reviewFromJson, verifyReview } from './review';
-import { checkMatches, claimCitation, parseResults, resultsMarkdown, UNSUPPORTED } from './resultsModel';
+import { checkMatches, claimCitation, parseResults, resultsMarkdown, summarizeEvidenceGate, UNSUPPORTED } from './resultsModel';
 
 const papers = parseTaggedReferences(`TY  - JOUR
 TI  - Record A
@@ -48,5 +48,21 @@ describe('record-backed review and discussion', () => {
     const body = resultsMarkdown(draft, papers);
     expect(body).toContain('支持 [1]；对照 [2]');
     expect(body).not.toMatch(/\[(50|99)\]|发现\[1\]/);
+
+    const gate = summarizeEvidenceGate(draft.claims, papers);
+    expect(gate).toEqual({ total: 1, supported: 1, contrastedOnly: 0, unsupported: 0 });
+    const contrastedGate = summarizeEvidenceGate(draft.claims, papers.slice(1));
+    expect(contrastedGate).toEqual({ total: 1, supported: 0, contrastedOnly: 1, unsupported: 0 });
+    expect(claimCitation(claim, papers.slice(1)).unsupportedTag).toBe('无文献支撑');
+  });
+
+  it('flags substantive review paragraphs without any valid citation as unsupported', () => {
+    const checked = verifyReview(
+      '# 综述\n\n## 研究进展\n\n有证据的段落提到吸附量上升 [1]。\n\n这是一段没有任何有效引文支撑的较长陈述，需要人工核对或补充文献 [99]。',
+      papers,
+    );
+    expect(checked.invalidNumbers).toEqual([99]);
+    expect(checked.unsupportedClaims).toHaveLength(1);
+    expect(checked.unsupportedClaims?.[0]).toContain('没有任何有效引文支撑');
   });
 });

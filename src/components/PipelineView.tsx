@@ -31,6 +31,16 @@ const STAGE_KEYS: readonly MessageKey[] = [
   'pipelineStage6',
 ];
 
+const STAGE_DESC_KEYS: readonly MessageKey[] = [
+  'pipelineStageDesc0',
+  'pipelineStageDesc1',
+  'pipelineStageDesc2',
+  'pipelineStageDesc3',
+  'pipelineStageDesc4',
+  'pipelineStageDesc5',
+  'pipelineStageDesc6',
+];
+
 const SUMMARY_FIELDS: readonly [keyof Pick<PaperSummary, 'question' | 'method' | 'findings' | 'relevance'>, MessageKey][] = [
   ['question', 'summaryQuestion'],
   ['method', 'summaryMethod'],
@@ -61,9 +71,10 @@ interface Props {
   onSettings: () => void;
   onImport: () => void;
   onSave: (paper: Paper, summary?: PaperSummary) => void;
+  onPreviewPdf?: (paper: Paper, url: string) => void;
 }
 
-export function PipelineView({ workspace, config, email, libraryImports, onSettings, onImport, onSave }: Props) {
+export function PipelineView({ workspace, config, email, libraryImports, onSettings, onImport, onSave, onPreviewPdf }: Props) {
   const { t } = useI18n();
   const [topic, setTopic] = useState('');
   const [mode, setMode] = useState<Project['mode']>('auto');
@@ -134,6 +145,9 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
   const fallbackReview = project?.stage === 4 && project.status === 'failed';
   const recovered = project?.status === 'running' && !busy;
   const showReview = project?.review || fallbackReview;
+  const completedStages = project ? Math.min(project.stage, STAGES.length) : 0;
+  const reviewUnsupportedClaims =
+    project?.review?.text.trim() ? verifyReview(project.review.text, selected).unsupportedClaims ?? [] : [];
 
   return (
     <>
@@ -288,6 +302,24 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
               {t('pipelineUseS2')}
             </label>
           </div>
+          <div className="stage-progress-head">
+            <span className="status-line">
+              {t('pipelineProgressLabel', { done: completedStages, total: STAGES.length })}
+            </span>
+            <div
+              className="stage-progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={STAGES.length}
+              aria-valuenow={completedStages}
+              aria-label={t('pipelineStagesAria')}
+            >
+              <div
+                className="stage-progress-fill"
+                style={{ width: `${Math.round((completedStages / STAGES.length) * 100)}%` }}
+              />
+            </div>
+          </div>
           <ol className="pipeline-stages" aria-label={t('pipelineStagesAria')}>
             {STAGES.map((rawStage, index) => {
               const statusCode =
@@ -318,12 +350,14 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
                           : statusCode === 'cancelled'
                             ? t('pipelineStatusCancelled')
                             : t('pipelineStatusReady');
+              const descKey = STAGE_DESC_KEYS[index];
               return (
                 <li key={rawStage} data-status={statusCode}>
                   <span className="stage-step-num" aria-hidden="true">
                     {index + 1}
                   </span>
                   <strong>{stageLabel(index)}</strong>
+                  {descKey ? <span className="stage-step-desc">{t(descKey)}</span> : null}
                   <span className="stage-step-state">{statusLabel}</span>
                 </li>
               );
@@ -589,6 +623,19 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
                   {t('pipelineUnknownDois', { dois: project.review.unknownDois.join('、') })}
                 </p>
               )}
+              {reviewUnsupportedClaims.length > 0 && (
+                <details className="callout warn" open data-testid="review-unsupported-callout">
+                  <summary>
+                    <span className="badge unsupported">{t('pipelineUnsupportedTag')}</span>{' '}
+                    {t('pipelineUnsupportedParagraphs', { count: reviewUnsupportedClaims.length })}
+                  </summary>
+                  <ul>
+                    {reviewUnsupportedClaims.map((snippet, idx) => (
+                      <li key={idx}>{snippet}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </div>
           )}
 
@@ -602,9 +649,16 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
                     <span>{paper.title}</span>
                     <div className="link-row">
                       {paper.pdfUrl && (
-                        <a href={paper.pdfUrl} target="_blank" rel="noreferrer">
-                          {t('pipelineOaPdfLink')}
-                        </a>
+                        <>
+                          <a href={paper.pdfUrl} target="_blank" rel="noreferrer">
+                            {t('pipelineOaPdfLink')}
+                          </a>
+                          {onPreviewPdf && (
+                            <Button onClick={() => onPreviewPdf(paper, paper.pdfUrl!)}>
+                              {t('paperBtnPreviewPdf')}
+                            </Button>
+                          )}
+                        </>
                       )}
                       {paper.oaUrl && (
                         <a href={paper.oaUrl} target="_blank" rel="noreferrer">

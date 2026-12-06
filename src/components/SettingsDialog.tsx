@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BridgeStatus } from '../hooks/useBridgeHealth';
-import { useI18n } from '../i18n';
+import { useI18n, type MessageKey } from '../i18n';
 import { copyText } from '../lib/download';
-import { testConnection } from '../lib/llm';
+import { checkBridgeHealth, testConnection } from '../lib/llm';
 import { PROVIDERS, type Backend, type LlmConfig, type Provider } from '../lib/providers';
 import type { Settings } from '../lib/settings';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
 const PROVIDER_ORDER: readonly Provider[] = ['bridge', 'grok', 'deepseek', 'kimi', 'custom'];
-const BRIDGE_COMMAND = 'npm run bridge -- --engine codex';
+
+const BRIDGE_PRESETS: readonly { id: string; labelKey: MessageKey; command: string }[] = [
+  { id: 'codex', labelKey: 'settingsBridgePresetCodex', command: 'npm run bridge -- --engine codex' },
+  { id: 'agy', labelKey: 'settingsBridgePresetAgy', command: 'npm run bridge -- --engine agy' },
+  { id: 'custom', labelKey: 'settingsBridgePresetCustom', command: 'npm run bridge -- --engine custom --cmd <cli>' },
+];
 
 interface Props {
   settings: Settings;
   config: LlmConfig;
   demoMode: boolean;
   bridgeStatus: BridgeStatus;
-  onBridgeStatusChange: (status: 'connected' | 'disconnected') => void;
+  bridgeEngine?: string | null;
+  onBridgeStatusChange: (status: 'connected' | 'disconnected', engine?: string | null) => void;
   onSettings: (patch: Partial<Settings>) => void;
   onApiKey: (value: string) => void;
   onClearKey: () => void;
@@ -28,6 +34,7 @@ export function SettingsDialog({
   config,
   demoMode,
   bridgeStatus,
+  bridgeEngine = null,
   onBridgeStatusChange,
   onSettings,
   onApiKey,
@@ -39,11 +46,14 @@ export function SettingsDialog({
   const [testing, setTesting] = useState(false);
   const [notice, setNotice] = useState('');
   const [noticeTone, setNoticeTone] = useState<'info' | 'ok' | 'bad'>('info');
+  const [presetId, setPresetId] = useState<string>('codex');
   const [cmdCopied, setCmdCopied] = useState(false);
   const request = useRef<AbortController | null>(null);
   const { provider, apiKey } = config;
+  const spec = PROVIDERS[provider];
   const local = provider === 'bridge';
   const canEditUrl = local || provider === 'custom';
+  const activeCommand = BRIDGE_PRESETS.find((preset) => preset.id === presetId)?.command ?? BRIDGE_PRESETS[0]!.command;
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -54,7 +64,7 @@ export function SettingsDialog({
 
   async function copyBridgeCommand() {
     try {
-      await copyText(BRIDGE_COMMAND);
+      await copyText(activeCommand);
       setCmdCopied(true);
       window.setTimeout(() => setCmdCopied(false), 1800);
     } catch {
@@ -70,15 +80,23 @@ export function SettingsDialog({
     setTesting(true);
     setNotice('');
     try {
-      await testConnection(config, controller.signal);
-      if (!controller.signal.aborted) {
-        if (local) onBridgeStatusChange('connected');
-        setNoticeTone('ok');
-        setNotice(t(local ? 'settingsBridgeReady' : 'settingsModelReady'));
+      if (local) {
+        const info = await checkBridgeHealth(config, controller.signal);
+        if (!controller.signal.aborted) {
+          onBridgeStatusChange('connected', info.engine);
+          setNoticeTone('ok');
+          setNotice(`${t('settingsBridgeReady')} (${info.engine})`);
+        }
+      } else {
+        await testConnection(config, controller.signal);
+        if (!controller.signal.aborted) {
+          setNoticeTone('ok');
+          setNotice(t('settingsModelReady'));
+        }
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        if (local) onBridgeStatusChange('disconnected');
+        if (local) onBridgeStatusChange('disconnected', null);
         setNoticeTone('bad');
         setNotice(error instanceof Error ? error.message : t('settingsConnectionFailed'));
       }
@@ -90,7 +108,9 @@ export function SettingsDialog({
 
   const bridgeStatusText =
     bridgeStatus === 'connected'
-      ? t('bridgeChipConnected')
+      ? bridgeEngine
+        ? `${t('bridgeChipConnected')} · ${bridgeEngine}`
+        : t('bridgeChipConnected')
       : bridgeStatus === 'checking'
         ? t('bridgeChipChecking')
         : t('bridgeChipDisconnected');
@@ -108,9 +128,24 @@ export function SettingsDialog({
         </div>
         <h3 className="settings-local-title">{t('settingsLocalFirstTitle')}</h3>
         <p className="help">{t('settingsLocalFirstBody')}</p>
+        <div className="bridge-presets" role="group" aria-label={t('settingsBridgeCmdLabel')}>
+          {BRIDGE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={presetId === preset.id ? 'chip active' : 'chip'}
+              onClick={() => {
+                setPresetId(preset.id);
+                setCmdCopied(false);
+              }}
+            >
+              {t(preset.labelKey)}
+            </button>
+          ))}
+        </div>
         <div className="cmd-row">
           <code className="cmd-code" aria-label={t('settingsBridgeCmdLabel')}>
-            {BRIDGE_COMMAND}
+            {activeCommand}
           </code>
           <Button onClick={() => void copyBridgeCommand()}>
             {cmdCopied ? t('settingsCmdCopied') : t('settingsCopyCmd')}
@@ -157,7 +192,14 @@ export function SettingsDialog({
             })}
           </select>
         </label>
-        {local && <p className="help">{t('settingsBridgeHelp', { command: BRIDGE_COMMAND })}</p>}
+        <div className="badges provider-badges">
+          <span className={spec.isLocal ? 'badge oa' : 'badge'}>
+            {spec.isLocal ? t('settingsProviderBadgeLocal') : t('settingsProviderBadgeCloud')}
+          </span>
+          {spec.openaiCompatible ? <span className="badge">{t('settingsProviderBadgeOpenAi')}</span> : null}
+          {config.vision && !spec.isLocal ? <span className="badge zh">{t('settingsProviderBadgeVision')}</span> : null}
+        </div>
+        {local && <p className="help">{t('settingsBridgeHelp', { command: activeCommand })}</p>}
         {canEditUrl ? (
           <label className="field">
             {t('settingsBaseUrl')}
@@ -214,7 +256,7 @@ export function SettingsDialog({
           <Button
             onClick={() => {
               setNotice('');
-              if (local) onBridgeStatusChange('disconnected');
+              if (local) onBridgeStatusChange('disconnected', null);
               onClearKey();
             }}
             disabled={!apiKey}

@@ -7,6 +7,7 @@ import { LocalFirstHero } from './components/LocalFirstHero';
 import { Mark } from './components/Mark';
 import { OutlinePanel } from './components/OutlinePanel';
 import { PaperCard } from './components/PaperCard';
+import { PdfPreviewDialog } from './components/PdfPreviewDialog';
 import { PipelineView } from './components/PipelineView';
 import { ReadingListView } from './components/ReadingListView';
 import { ReferenceImports } from './components/ReferenceImports';
@@ -28,6 +29,7 @@ import { draftOutline, suggestKeywords, summarizePaper } from './lib/literatureA
 import { PROVIDERS } from './lib/providers';
 import { mergePapers, searchPapers } from './lib/search';
 import { isEmail } from './lib/text';
+import { findOpenAccess } from './lib/unpaywall';
 import type { KeywordSuggestion, Paper, PaperSummary, SortKey, SourceId } from './types';
 
 const EXAMPLES = [
@@ -104,6 +106,8 @@ export default function App() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summaries, setSummaries] = useState<Record<string, PaperSummary>>({});
+  const [pdfPreview, setPdfPreview] = useState<{ title: string; url: string } | null>(null);
+  const [oaLookupId, setOaLookupId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [status, setStatus] = useState('');
 
@@ -115,6 +119,7 @@ export default function App() {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeSummary = useCallback(() => setSummaryTarget(null), []);
+  const closePdfPreview = useCallback(() => setPdfPreview(null), []);
   const demo = demoMode ? getDemoBundle(locale) : null;
   const topic = topicOverride ?? demo?.topic ?? '';
   const visibleKeywords = demo?.keywords ?? keywords;
@@ -396,6 +401,41 @@ export default function App() {
     setToast(list.length === 1 ? t('toastAddedOne') : t('toastAddedMany', { count: list.length }));
   }
 
+  async function lookupPaperOa(paper: Paper) {
+    if (!paper.doi || oaLookupId) return;
+    if (!isEmail(settings.mailto)) {
+      setToast(t('paperOaNeedEmail'));
+      setSettingsOpen(true);
+      return;
+    }
+    setOaLookupId(paper.id);
+    try {
+      const found = await findOpenAccess(paper.doi, settings.mailto, manualSignal());
+      if (!found?.isOpenAccess || (!found.pdfUrl && !found.landingUrl)) {
+        setToast(t('paperOaNotFound'));
+        return;
+      }
+      const enriched: Paper = {
+        ...paper,
+        isOpenAccess: true,
+        pdfUrl: found.pdfUrl ?? paper.pdfUrl ?? null,
+        oaUrl: found.landingUrl ?? found.pdfUrl ?? paper.oaUrl,
+      };
+      setPapers((prev) => prev.map((item) => (item.id === paper.id ? enriched : item)));
+      setSelected((prev) => {
+        if (!prev.has(paper.id)) return prev;
+        const next = new Map(prev);
+        next.set(paper.id, enriched);
+        return next;
+      });
+      setToast(t('paperOaFound'));
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : t('paperOaNotFound'));
+    } finally {
+      setOaLookupId(null);
+    }
+  }
+
   const sourceLine = [
     sources.openalex ? `OpenAlex ${fetched.openalex ?? '—'}` : '',
     sources.crossref ? `Crossref ${fetched.crossref ?? '—'}` : '',
@@ -456,7 +496,9 @@ export default function App() {
                   ? t('demoActiveBadge')
                   : config.provider === 'bridge'
                     ? bridge.status === 'connected'
-                      ? t('statusBridgeConnected')
+                      ? bridge.engine
+                        ? `${t('statusBridgeConnected')} (${bridge.engine})`
+                        : t('statusBridgeConnected')
                       : bridge.status === 'checking'
                         ? t('statusBridgeChecking')
                         : t('statusBridgeDisconnected')
@@ -474,6 +516,7 @@ export default function App() {
         ) : view === 'pipeline' || (view === 'search' && !searched) ? (
           <LocalFirstHero
             bridgeStatus={bridge.status}
+            bridgeEngine={bridge.engine}
             bridgeHasToken={bridge.hasToken}
             onRecheckBridge={bridge.recheck}
             onStartDemo={startDemoMode}
@@ -489,6 +532,7 @@ export default function App() {
             onSettings={() => setSettingsOpen(true)}
             onImport={() => navigate('library')}
             onSave={(paper, paperSummary) => savePapers([paper], paperSummary)}
+            onPreviewPdf={(paper, url) => setPdfPreview({ title: paper.title, url })}
           />
         ) : view === 'results' ? (
           <ResultsView
@@ -727,11 +771,14 @@ export default function App() {
                     selected={selected.has(paper.id)}
                     saved={savedIds.has(paper.id)}
                     demoMode={demoMode}
+                    oaLookingUp={oaLookupId === paper.id}
                     onToggle={togglePaper}
                     onSummarize={(item) => void openSummary(item)}
                     onSave={(item) => savePapers([item], demo?.summaries[item.id] ?? summaries[item.id] ?? null)}
                     onCopyGbt={(item) => void notifyCopy(formatGbt7714(item), t('toastCopiedGbt'))}
                     onCopyBib={(item) => void notifyCopy(formatBibTeX(item), t('toastCopiedBib'))}
+                    onPreviewPdf={(item, url) => setPdfPreview({ title: item.title, url })}
+                    onLookupOa={(item) => void lookupPaperOa(item)}
                   />
                 ))}
                 {searched && !demoMode ? (
@@ -835,6 +882,7 @@ export default function App() {
           config={config}
           demoMode={demoMode}
           bridgeStatus={bridge.status}
+          bridgeEngine={bridge.engine}
           onBridgeStatusChange={bridge.syncStatus}
           onSettings={updateSettings}
           onApiKey={setApiKey}
@@ -843,6 +891,13 @@ export default function App() {
             setToast(t('toastKeyCleared'));
           }}
           onClose={closeSettings}
+        />
+      ) : null}
+      {pdfPreview ? (
+        <PdfPreviewDialog
+          title={pdfPreview.title}
+          url={pdfPreview.url}
+          onClose={closePdfPreview}
         />
       ) : null}
       {summaryTarget ? (

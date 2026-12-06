@@ -82,6 +82,33 @@ PubTime-发表时间: 2022-05-01
 Summary-摘要: 资料`).papers[0]).toMatchObject({ title: '新方向', type: 'dissertation', year: 2022, abstract: '资料' });
   });
 
+  it('imports BibTeX records via @citation-js/plugin-bibtex and round-trips formatBibTeX', async () => {
+    const { formatBibTeX } = await import('./bibtex');
+    const bib = formatBibTeX({
+      authors: [
+        { displayName: 'Sepehr Saber', given: 'Sepehr', family: 'Saber' },
+        { displayName: 'David Sinton', given: 'David', family: 'Sinton' },
+      ],
+      title: 'Carbon Dioxide Capture Emulsions',
+      venue: 'ACS Applied Energy Materials',
+      year: 2026,
+      volume: '9',
+      issue: '7',
+      pages: '3861-3874',
+      doi: '10.1021/acsaem.5c03865',
+      type: 'journal-article',
+    });
+    const parsed = parseTaggedReferences(bib);
+    expect(parsed.rejected).toBe(0);
+    expect(parsed.papers[0]).toMatchObject({
+      title: 'Carbon Dioxide Capture Emulsions',
+      venue: 'ACS Applied Energy Materials',
+      year: 2026,
+      doi: '10.1021/acsaem.5c03865',
+      sources: ['imported'],
+    });
+  });
+
   it('reads a UTF-16 BOM and falls back to GB18030', () => {
     expect(decodeReferenceText(new Uint8Array([255, 254, 45, 78]).buffer)).toBe('中');
     expect(decodeReferenceText(new Uint8Array([0xd6, 0xd0]).buffer)).toBe('中');

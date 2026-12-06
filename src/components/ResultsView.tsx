@@ -5,7 +5,8 @@ import { matchResults } from '../lib/matcher';
 import { projectReferences } from '../lib/pipelineModel';
 import type { LlmConfig } from '../lib/providers';
 import { loadMaterial } from '../lib/resultFiles';
-import { claimCitation, cleanResultsText, type ResultMaterial } from '../lib/resultsModel';
+import { claimCitation, cleanResultsText, summarizeEvidenceGate, type ResultMaterial } from '../lib/resultsModel';
+import { safeHttpUrl } from '../lib/text';
 import { Button } from './Button';
 import { ProjectExports } from './ProjectExports';
 
@@ -210,13 +211,42 @@ export function ResultsView({ workspace, config, email, onProject, onSettings }:
             />
           </label>
           <h3>{t('resultsViewDiscussionTitle')}</h3>
+          {(() => {
+            const gate = summarizeEvidenceGate(project.results.claims, references);
+            return (
+              <p
+                className={gate.supported === gate.total ? 'callout ok' : 'callout warn'}
+                data-testid="results-evidence-gate-summary"
+              >
+                {t('resultsGateSummary', {
+                  supported: gate.supported,
+                  total: gate.total,
+                  unsupported: gate.unsupported + gate.contrastedOnly,
+                })}
+              </p>
+            );
+          })()}
           {project.results.claims.map((claim, index) => {
             const citation = claimCitation(claim, references);
+            const badgeClass = citation.supported ? 'badge oa' : 'badge unsupported';
+            const badgeLabel = citation.supported
+              ? t('claimSupportedBadge')
+              : citation.gateStatus === 'contrasted'
+                ? t('claimContrastedOnlyBadge')
+                : t('claimUnsupportedBadge');
             return (
               <article className="stage-record" key={index}>
-                <h4>{claim.statement}</h4>
+                <div className="claim-header-row">
+                  <h4>{claim.statement}</h4>
+                  <span
+                    className={badgeClass}
+                    data-testid={citation.supported ? 'supported-claim-badge' : 'unsupported-claim-badge'}
+                  >
+                    {badgeLabel}
+                  </span>
+                </div>
                 <p className="pre-lines">{cleanResultsText(claim.paragraph)}</p>
-                <p className={citation.matches.some((item) => item.relation === 'supports') ? 'callout' : 'callout warn'}>
+                <p className={citation.supported ? 'callout' : 'callout warn'}>
                   {citation.placement}
                 </p>
                 {citation.matches.map((match) => {
@@ -224,6 +254,8 @@ export function ResultsView({ workspace, config, email, onProject, onSettings }:
                   const relationClass = match.relation === 'supports' ? 'badge oa' : 'badge demo';
                   const relationLabel =
                     match.relation === 'supports' ? t('resultsRelationSupports') : t('resultsRelationContradicts');
+                  const pdfLink = safeHttpUrl(paper?.pdfUrl ?? null);
+                  const oaLink = safeHttpUrl(paper?.oaUrl ?? null);
                   return (
                     <details key={match.paperId}>
                       <summary className="evidence-summary">
@@ -234,11 +266,23 @@ export function ResultsView({ workspace, config, email, onProject, onSettings }:
                       </summary>
                       <blockquote>{match.quote}</blockquote>
                       <p className="help">{match.reason}</p>
-                      {paper?.doi && (
-                        <a href={`https://doi.org/${encodeURI(paper.doi)}`} target="_blank" rel="noreferrer">
-                          {paper.doi}
-                        </a>
-                      )}
+                      <div className="link-row">
+                        {paper?.doi && (
+                          <a href={`https://doi.org/${encodeURI(paper.doi)}`} target="_blank" rel="noreferrer">
+                            DOI {paper.doi}
+                          </a>
+                        )}
+                        {pdfLink && (
+                          <a href={pdfLink} target="_blank" rel="noreferrer">
+                            {t('paperOaPdfLink')}
+                          </a>
+                        )}
+                        {oaLink && oaLink !== pdfLink && (
+                          <a href={oaLink} target="_blank" rel="noreferrer">
+                            {t('paperOaPageLink')}
+                          </a>
+                        )}
+                      </div>
                     </details>
                   );
                 })}

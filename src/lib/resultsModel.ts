@@ -4,6 +4,8 @@ import { verifyReview } from './review';
 
 export const UNSUPPORTED = '无文献支撑/unsupported';
 
+export type ClaimGateStatus = 'supported' | 'contrasted' | 'unsupported';
+
 export interface ResultMaterial {
   id: string;
   name: string;
@@ -34,6 +36,13 @@ export interface ResultsDraft {
   warnings: string[];
 }
 
+export interface EvidenceGateSummary {
+  total: number;
+  supported: number;
+  contrastedOnly: number;
+  unsupported: number;
+}
+
 function evidenceQuote(value: unknown, abstract: string): string {
   if (typeof value !== 'string') return '';
   const quote = value.replace(/\s+/g, ' ').trim();
@@ -44,13 +53,18 @@ function evidenceQuote(value: unknown, abstract: string): string {
   return haystack.slice(index, index + quote.length);
 }
 
+/**
+ * PaperQA-style hard gate for model-proposed matches:
+ * every match must map to a real paper in `papers`, carry a valid relation,
+ * and include a verbatim substring quote verified against that paper's abstract.
+ */
 export function checkMatches(value: unknown, claims: number, papers: readonly Paper[]): Map<number, EvidenceMatch[]> {
   const result = new Map<number, EvidenceMatch[]>();
   for (const row of Array.isArray(value) ? value.map(objectOf) : []) {
     const n = jsonNumber(row.claim);
     const paperIndex = jsonNumber(row.paper);
     const paper = Number.isInteger(paperIndex) ? papers[paperIndex - 1] : undefined;
-    if (!Number.isInteger(n) || n < 1 || n > claims || !paper) continue;
+    if (!Number.isInteger(n) || n < 1 || n > claims || !paper || !paper.abstract.trim()) continue;
     const relation = row.relation;
     if (relation !== 'supports' && relation !== 'contrasts') continue;
     const quote = evidenceQuote(row.quote, paper.abstract.slice(0, 1800));
@@ -97,10 +111,28 @@ export function claimCitation(claim: ResultClaim, references: readonly Paper[]) 
     .map((match) => `[${match.number}]`).join('');
   const support = cite('supports');
   const contrast = cite('contrasts');
+  const supported = Boolean(support);
+  const gateStatus: ClaimGateStatus = supported ? 'supported' : contrast ? 'contrasted' : 'unsupported';
   return {
     matches,
+    supported,
+    gateStatus,
+    unsupportedTag: supported ? null : '无文献支撑',
     placement: [support ? `支持 ${support}` : UNSUPPORTED, contrast ? `对照 ${contrast}` : ''].filter(Boolean).join('；'),
   };
+}
+
+export function summarizeEvidenceGate(claims: readonly ResultClaim[], references: readonly Paper[]): EvidenceGateSummary {
+  let supported = 0;
+  let contrastedOnly = 0;
+  let unsupported = 0;
+  for (const claim of claims) {
+    const { gateStatus } = claimCitation(claim, references);
+    if (gateStatus === 'supported') supported += 1;
+    else if (gateStatus === 'contrasted') contrastedOnly += 1;
+    else unsupported += 1;
+  }
+  return { total: claims.length, supported, contrastedOnly, unsupported };
 }
 
 export function resultsMarkdown(results: ResultsDraft, references: readonly Paper[]): string {

@@ -1,6 +1,6 @@
 import { extractJson, objectOf } from './llmJson';
 import { requestText } from './network';
-import { backendModel, backendUrl, supportsVision, type LlmConfig } from './providers';
+import { backendModel, backendUrl, PROVIDERS, supportsVision, type LlmConfig } from './providers';
 
 export type LlmPart =
   | { type: 'text'; text: string }
@@ -8,6 +8,12 @@ export type LlmPart =
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
   content: string | LlmPart[];
+}
+
+export interface BridgeHealthInfo {
+  ok: true;
+  engine: string;
+  vision: boolean;
 }
 
 export class LlmOutputError extends Error {}
@@ -34,6 +40,8 @@ function credential(config: LlmConfig): string {
   return key;
 }
 
+const OPTIONAL_PARAMS = ['response_format', 'reasoning_effort', 'thinking'] as const;
+
 export async function complete(
   config: LlmConfig, messages: LlmMessage[], maxTokens: number, signal?: AbortSignal, json = true,
 ): Promise<string> {
@@ -48,16 +56,17 @@ export async function complete(
     if (!supportsVision(config)) throw new Error('当前模型未启用图片识别，请在设置中选择支持图片的模型，或提供文字说明。');
     if (message.role !== 'user') throw new Error('请将图片作为用户材料提交。');
   }
+  const spec = PROVIDERS[config.provider];
   const payload: Record<string, unknown> = { model, messages, max_tokens: maxTokens };
-  if (config.provider === 'grok' || (config.provider === 'kimi' && /^kimi-k3(?:[.-]|$)/.test(model))) {
+  if (spec.supportsReasoningEffort && (config.provider === 'grok' || (config.provider === 'kimi' && /^kimi-k3(?:[.-]|$)/.test(model)))) {
     payload.reasoning_effort = 'low';
   }
-  if (config.provider === 'deepseek') {
+  if (spec.supportsThinking) {
     payload.thinking = { type: config.model.trim() === 'deepseek-reasoner' ? 'enabled' : 'disabled' };
   }
-  if (json && config.provider !== 'bridge') payload.response_format = { type: 'json_object' };
+  if (json && spec.supportsJsonMode) payload.response_format = { type: 'json_object' };
 
-  const bridge = config.provider === 'bridge';
+  const bridge = spec.isLocal;
   for (;;) {
     const { response, body } = await requestText(url.toString(), {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -71,9 +80,10 @@ export async function complete(
       throw error;
     });
     if (!response.ok) {
+      // LiteLLM-inspired drop_params fallback for diverse OpenAI-compatible endpoints.
       if (response.status === 400 || response.status === 422) {
-        const optional = ['response_format', 'reasoning_effort', 'thinking'].find((field) =>
-          field in payload && body.toLowerCase().includes(field));
+        const lowerBody = body.toLowerCase();
+        const optional = OPTIONAL_PARAMS.find((field) => field in payload && lowerBody.includes(field));
         if (optional) {
           delete payload[optional];
           continue;
@@ -126,22 +136,29 @@ export async function askJson(
   throw new LlmOutputError('模型未按要求返回 JSON 对象，请重试。');
 }
 
+export async function checkBridgeHealth(config: LlmConfig, signal?: AbortSignal): Promise<BridgeHealthInfo> {
+  const url = backendUrl('bridge', config.baseUrl);
+  url.pathname = '/health';
+  const key = credential(config);
+  const { response, body } = await requestText(url.toString(), {
+    headers: { Authorization: `Bearer ${key}` }, signal, retries: 0, timeout: 5000,
+  });
+  if (!response.ok) throw new Error(statusMessage(response.status));
+  try {
+    const status = objectOf(JSON.parse(body));
+    if (status.ok === true && typeof status.engine === 'string' && status.vision === false) {
+      return { ok: true, engine: status.engine, vision: false };
+    }
+  } catch {
+    // A web server on the configured port may return HTML.
+  }
+  throw new Error('该地址未返回有效的桥接状态。请核对终端打印的地址。');
+}
+
 export async function testConnection(config: LlmConfig, signal?: AbortSignal): Promise<void> {
   if (config.provider === 'bridge') {
-    const url = backendUrl(config.provider, config.baseUrl);
-    url.pathname = '/health';
-    const key = credential(config);
-    const { response, body } = await requestText(url.toString(), {
-      headers: { Authorization: `Bearer ${key}` }, signal, retries: 0, timeout: 5000,
-    });
-    if (!response.ok) throw new Error(statusMessage(response.status));
-    try {
-      const status = objectOf(JSON.parse(body));
-      if (status.ok === true && typeof status.engine === 'string' && status.vision === false) return;
-    } catch {
-      // A web server on the configured port may return HTML.
-    }
-    throw new Error('该地址未返回有效的桥接状态。请核对终端打印的地址。');
+    await checkBridgeHealth(config, signal);
+    return;
   }
   await complete(config, [{ role: 'user', content: 'Reply with OK.' }], 2048, signal, false);
 }

@@ -9,11 +9,14 @@ interface PaperCardProps {
   selected: boolean;
   saved: boolean;
   demoMode?: boolean;
+  oaLookingUp?: boolean;
   onToggle: (paper: Paper) => void;
   onSummarize: (paper: Paper) => void;
   onSave: (paper: Paper) => void;
   onCopyGbt: (paper: Paper) => void;
   onCopyBib: (paper: Paper) => void;
+  onPreviewPdf?: (paper: Paper, url: string) => void;
+  onLookupOa?: (paper: Paper) => void;
 }
 
 function authorLine(paper: Paper, unknownLabel: string, etAlLabel: string): string {
@@ -25,6 +28,11 @@ function authorLine(paper: Paper, unknownLabel: string, etAlLabel: string): stri
 
 function doiHref(doi: string): string {
   return `https://doi.org/${encodeURI(doi)}`;
+}
+
+function isLikelyPdfUrl(url: string | null): boolean {
+  if (!url) return false;
+  return /\.pdf(?:$|[?#])/i.test(url) || /\/pdf\b/i.test(url);
 }
 
 const SOURCE_LABEL = {
@@ -39,14 +47,19 @@ export function PaperCard({
   selected,
   saved,
   demoMode = false,
+  oaLookingUp = false,
   onToggle,
   onSummarize,
   onSave,
   onCopyGbt,
   onCopyBib,
+  onPreviewPdf,
+  onLookupOa,
 }: PaperCardProps) {
   const { t } = useI18n();
+  const pdfUrl = safeHttpUrl(paper.pdfUrl ?? null);
   const oaUrl = safeHttpUrl(paper.oaUrl);
+  const previewPdfUrl = pdfUrl ?? (paper.isOpenAccess && isLikelyPdfUrl(oaUrl) ? oaUrl : null);
   const checkboxId = `select-${paper.id.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 
   return (
@@ -94,9 +107,14 @@ export function PaperCard({
         ) : (
           <span className="help">{t('paperNoDoi')}</span>
         )}
-        {oaUrl ? (
+        {pdfUrl ? (
+          <a href={pdfUrl} target="_blank" rel="noreferrer">
+            {t('paperOaPdfLink')}
+          </a>
+        ) : null}
+        {oaUrl && oaUrl !== pdfUrl ? (
           <a href={oaUrl} target="_blank" rel="noreferrer">
-            {t('paperOaLink')}
+            {pdfUrl ? t('paperOaPageLink') : t('paperOaLink')}
           </a>
         ) : null}
       </div>
@@ -109,6 +127,23 @@ export function PaperCard({
         </Button>
         <Button onClick={() => onCopyGbt(paper)}>{t('paperBtnCopyGbt')}</Button>
         <Button onClick={() => onCopyBib(paper)}>{t('paperBtnCopyBib')}</Button>
+        {previewPdfUrl && onPreviewPdf ? (
+          <Button
+            onClick={() => onPreviewPdf(paper, previewPdfUrl)}
+            data-testid="preview-oa-pdf-btn"
+          >
+            {t('paperBtnPreviewPdf')}
+          </Button>
+        ) : null}
+        {!demoMode && paper.doi && !pdfUrl && onLookupOa ? (
+          <Button
+            onClick={() => onLookupOa(paper)}
+            disabled={oaLookingUp}
+            data-testid="lookup-unpaywall-btn"
+          >
+            {oaLookingUp ? t('paperOaSearching') : t('paperBtnFindOa')}
+          </Button>
+        ) : null}
       </div>
     </article>
   );

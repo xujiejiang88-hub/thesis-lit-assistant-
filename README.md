@@ -5,6 +5,7 @@
 **Use the AI already installed on your computer** — local-first thesis literature workflow powered by your signed-in **Codex, Antigravity, or Grok CLI** via local bridge with no extra cloud API key required (cloud API keys remain an optional fallback). Static installable PWA featuring a one-click review pipeline, results-to-evidence matching, reference imports, key-free real-paper demo mode, and DOCX / Markdown / GB/T 7714 / BibTeX / RIS / ZIP export.
 
 - **在线演示 / Live Demo**：https://xujiejiang88-hub.github.io/thesis-lit-assistant-/
+- **中文快速上手**：3 分钟跑通演示 / 本地桥接 / 知网题录导入 / 报错排查，详见 **[`docs/quickstart-zh.md`](docs/quickstart-zh.md)**。
 - **零密钥体验**：打开页面后直接点击 **「体验演示（无需密钥）」**，即可使用 7 篇真实 OpenAlex 化工论文（CO2 电催化还原铜基催化剂）体验完整流程，全程不发起任何外部 AI 请求。
 - **中文说明** 在下方优先呈现；[English documentation](#english) follows below.
 
@@ -149,7 +150,46 @@ A：可以。安装为 PWA 或访问过一次后，Service Worker 会缓存前�
 - 社区行为准则请见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - 安全策略与漏洞私密报告请见 [SECURITY.md](SECURITY.md)
 - 版本变更日志请见 [CHANGELOG.md](CHANGELOG.md)
-- 开源协议：**MIT License**，详见 [LICENSE](LICENSE)。
+- 第三方许可与 CC BY-SA 署名声明请见 [NOTICE](NOTICE)
+- 开源协议：**MIT License**，详见 [LICENSE](LICENSE)（内置 GB/T 7714-2015 CSL 样式文件遵循 **CC BY-SA 3.0**）。
+
+---
+
+## 借鉴与引用 / References & inspiration
+
+> **声明 / Non-affiliation note**：以下开源项目均为本仓库的参考文献、上游依赖或架构/交互灵感来源，与本项目无隶属、合作或官方背书关系（References and inspiration only; no affiliation or endorsement is implied）。本仓库不抓取知网或绕过任何付费墙，也不包含任何 Grok/xAI 商标或品牌素材。
+
+### 已集成或应用其设计模式的开源项目 / Implemented & pattern-applied references
+
+| 项目 / Project | 仓库地址 / URL | 开源协议 / License | 使用方式 / How we used it |
+| --- | --- | --- | --- |
+| **citation-js** | https://github.com/citation-js/citation-js | MIT | **已实现 / Implemented**：通过 `@citation-js/core`、`plugin-csl`、`plugin-bibtex`、`plugin-ris` 驱动 GB/T 7714-2015 渲染及 BibTeX / RIS 导入导出。 |
+| **zotero-chinese/styles** | https://github.com/zotero-chinese/styles | CC BY-SA 3.0 | **已参考并署名 / Referenced + attributed**：参考中文 GB/T 7714-2015 CSL 著录规则与中英混排约定；因 `citation-js` 运行标准 CSL 1.0 而非 CSL-M，实际运行时优先采用下方标准 CSL 1.0 文件，并在 `NOTICE` 与此处同时署名。 |
+| **citation-style-language/styles**（[citationstyles.org](https://citationstyles.org/)） | https://github.com/citation-style-language/styles | CC BY-SA 3.0 | **已实现 / Implemented**：原样内置 `vendor/csl/china-national-standard-gb-t-7714-2015-numeric.csl`（作者：牛耕田 / Zeping Lee），保留完整 `<info>` 元数据与 CC BY-SA 3.0 声明。 |
+| **PaperQA** | https://github.com/Future-House/paper-qa | Apache-2.0 | **已实现 / Implemented**：在 `review.ts`、`matcher.ts`、`resultsModel.ts`、`citations.ts` 与前端界面实现硬性引文证据门控（禁止编造文献、要求摘要逐字原文片段，无支持论断在 UI 标为「无文献支撑」）。 |
+| **OpenScholar** | https://github.com/OpenSciLM/OpenScholar | Apache-2.0 | **已实现并引用 / Implemented & cited**：借鉴证据门控式回答与逐条/逐段引文核验思路，在提纲、综述与讨论卡片标注缺少有效 `[n]` 引用的内容。 |
+| **STORM** | https://github.com/stanford-oval/storm | MIT | **已实现 / Implemented**：借鉴分阶段综述工作流（检索词 → 多库检索 → 筛选 → 总结 → 分节综述与引文核验 → 开放获取 → 导出），展示可视化阶段列表、进度条与取消/断点恢复。 |
+| **GPT-Researcher** | https://github.com/assafelovic/gpt-researcher | Apache-2.0 | **已实现 / Implemented**：应用分阶段研究流水线、进度反馈与可暂停/可恢复的检查点交互模式。 |
+| **local-deep-research** | https://github.com/LearningCircuit/local-deep-research | MIT | **已实现 / Implemented**：实现本地桥接优先（local-bridge-first）的首页引导、实时 `/health` 健康状态芯片与本地 CLI 优先配置体验。 |
+| **LibreChat** | https://github.com/danny-avila/LibreChat | MIT | **引用并应用模式 / Cited & applied patterns**：借鉴多模型提供商切换、能力标签（本机/云端/视觉/OpenAI 兼容）与自定义端点设置体验。 |
+| **AnythingLLM** | https://github.com/Mintplex-Labs/anything-llm | MIT | **引用并应用模式 / Cited & applied patterns**：借鉴本地优先（local-first）工作区设置排序、一键复制本地命令与隐私边界提示模式。 |
+| **Unpaywall extension** | https://github.com/ourresearch/unpaywall-extension | MIT | **已实现 / Implemented**：通过 Unpaywall API 为论文卡片、流水线第 6 阶段与 BibTeX/RIS 导出补充合法开放获取（OA）PDF 与落地页链接。 |
+| **pdf.js** | https://github.com/mozilla/pdf.js | Apache-2.0 | **已实现 / Implemented**：通过按需动态加载的 `pdfjs-dist` 提供可选浏览器内 PDF 预览弹窗，仅对合法 OA PDF 链接启用，遇到 CORS 限制时回退为新标签页直开。 |
+| **Better BibTeX** | https://github.com/retorquere/zotero-better-bibtex | MIT | **已实现规则 / Implemented rules**：学习其稳定引用键生成规则（欧洲变音折叠、姓氏介词处理、停用词跳过、确定性重名后缀）与清洁导出字段规范（未打包或引入 Zotero 插件本身）。 |
+| **OpenAlex tutorials** | https://github.com/ourresearch/openalex-api-tutorials | MIT | **已实现 / Implemented**：优化 `openalex.ts` 查询用法（字段投影 `select` 含 `best_oa_location`、礼貌池 `mailto`、批量管道分隔 DOI 过滤辅助方法与查询清洗）。 |
+| **semanticscholar / s2-folks** | https://github.com/allenai/s2-folks | MIT | **已实现查询优化 / Implemented query improvements**：参考官方文档改进 `semanticscholar.ts` 的字段选择（含 `journal`/`publicationTypes`）、`minCitationCount`、`openAccessPdf` 过滤与 `Retry-After` 限流处理（未引入 Python 客户端）。 |
+| **litellm** | https://github.com/BerriAI/litellm | MIT (core) | **已实现 / Implemented**：在 `providers.ts` 与 `llm.ts` 借鉴统一 OpenAI 兼容提供商路由表、`provider/model` 前缀规范化与不支持参数的自动回退（`drop_params` 思路）。 |
+| **PaperSpine** | https://github.com/WUBING2023/PaperSpine | MIT | **已应用文档模式 / Applied docs patterns**：借鉴面向中文用户的清晰分路线快速上手指南与排错表格组织方式（见 [`docs/quickstart-zh.md`](docs/quickstart-zh.md)）。 |
+
+### 仅思路参考（未复制任何代码）/ Ideas-only references (no code copied)
+
+以下项目因协议限制或无开源许可证，**仅作为研究思路与领域背景参考，未复制其任何源代码**：
+
+- **AutoSurveys / AutoSurvey**（无 LICENSE）— 仅参考自动学术综述分节与评估思路，未复制代码。
+- **zotero/citeproc-js**（CPAL-1.0 / AGPL-3.0）— 仅作为 CSL 处理器背景参考，未在本仓库复制其代码。
+- **khoj**（AGPL-3.0）— 仅参考本地个人知识/研究助手交互思路，未复制代码。
+- **oobabooga**（`text-generation-webui`，AGPL-3.0）— 仅参考本地模型接入体验思路，未复制代码。
+- **zepinglee/gbt7714-bibtex-style**（LPPL-1.3c）— 仅参考 GB/T 7714-2015 中文著录边角案例规范，未复制代码。
 
 ---
 
@@ -241,5 +281,6 @@ docs/               Screenshots & repo metadata suggestions
 
 ### Contributing & License
 
-- See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md).
-- Licensed under the **MIT License** — see [LICENSE](LICENSE).
+- See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), and [NOTICE](NOTICE) (third-party & CC BY-SA 3.0 CSL attributions).
+- Chinese quick-start guide: [`docs/quickstart-zh.md`](docs/quickstart-zh.md); full open-source references & inspiration list: [借鉴与引用 / References & inspiration](#借鉴与引用--references--inspiration).
+- Licensed under the **MIT License** — see [LICENSE](LICENSE) (vendored GB/T 7714-2015 CSL stylesheet is under **CC BY-SA 3.0**).
