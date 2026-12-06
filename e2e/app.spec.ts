@@ -243,3 +243,102 @@ test('renders cleanly on mobile viewport without horizontal overflow', async ({ 
   const demoOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(demoOverflow).toBeLessThanOrEqual(1);
 });
+
+test('persists editable default prompts in Settings and supports restoring defaults', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+  const dialog = page.getByRole('dialog');
+
+  const sysPrompt = dialog.getByTestId('settings-system-prompt');
+  const userPrompt = dialog.getByTestId('settings-user-prompt');
+  const resetBtn = dialog.getByTestId('reset-prompts-btn');
+  await expect(sysPrompt).toBeVisible();
+  await expect(resetBtn).toBeDisabled();
+
+  const defaultSys = await sysPrompt.inputValue();
+  await sysPrompt.fill('自定义化工文献综述系统提示词：严格以真实摘要为据。');
+  await userPrompt.fill('自定义综述写作要求：重点对比催化剂稳定性。');
+  await expect(resetBtn).toBeEnabled();
+
+  await page.keyboard.press('Escape');
+  await page.reload();
+
+  await page.getByTestId('open-settings-btn').click();
+  const reopened = page.getByRole('dialog');
+  await expect(reopened.getByTestId('settings-system-prompt')).toHaveValue(
+    '自定义化工文献综述系统提示词：严格以真实摘要为据。',
+  );
+  await expect(reopened.getByTestId('settings-user-prompt')).toHaveValue(
+    '自定义综述写作要求：重点对比催化剂稳定性。',
+  );
+
+  await reopened.getByTestId('reset-prompts-btn').click();
+  await expect(reopened.getByTestId('settings-system-prompt')).toHaveValue(defaultSys);
+  await expect(reopened.getByTestId('reset-prompts-btn')).toBeDisabled();
+});
+
+test('supports post-search sort/filter, citation count label (no fake IF), and Scholar/CNKI deep links', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('try-demo-btn').click();
+
+  // Verify Google Scholar & CNKI deep links use current keywords and never claim fake impact factor.
+  const scholarHref = await page.getByTestId('search-open-scholar').getAttribute('href');
+  const cnkiHref = await page.getByTestId('search-open-cnki').getAttribute('href');
+  expect(scholarHref).toContain('https://scholar.google.com/scholar?q=');
+  expect(cnkiHref).toContain('https://kns.cnki.net/');
+
+  const bodyText = await page.locator('main').innerText();
+  expect(bodyText).toContain('被引次数');
+  expect(bodyText).not.toContain('影响因子');
+  expect(bodyText).not.toContain('JCR IF');
+
+  const toolbar = page.getByTestId('post-search-toolbar');
+  await expect(toolbar).toBeVisible();
+
+  // Sort by year new -> old vs old -> new
+  await page.getByTestId('post-filter-sort').selectOption('year');
+  const newestTitle = await page.getByTestId('paper-card').first().innerText();
+  expect(newestTitle).toContain('2024');
+
+  await page.getByTestId('post-filter-sort').selectOption('year_asc');
+  const oldestTitle = await page.getByTestId('paper-card').first().innerText();
+  expect(oldestTitle).toContain('2018');
+
+  // Sort by citations high -> low
+  await page.getByTestId('post-filter-sort').selectOption('citations');
+  const topCited = await page.getByTestId('paper-card').first().innerText();
+  expect(topCited).toContain('Chemical Reviews');
+
+  // Filter OA only & text filter
+  await page.getByTestId('post-filter-oa').check();
+  const oaCount = await page.getByTestId('paper-card').count();
+  expect(oaCount).toBeGreaterThan(0);
+  expect(oaCount).toBeLessThan(7);
+
+  await page.getByTestId('post-filter-reset').click();
+  await expect(page.getByTestId('paper-card')).toHaveCount(7);
+});
+
+test('exposes human-in-the-loop controls, steering box, and dirty-edit protection in pipeline', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('CO2 电催化还原 铜基催化剂');
+  await page.getByTestId('pipeline-prepare-btn').click();
+
+  await expect(page.getByTestId('pipeline-human-help')).toContainText('你始终可以编辑、暂停或重跑任一步');
+  await expect(page.getByTestId('pipeline-steering-input')).toBeVisible();
+  await page.getByTestId('pipeline-steering-input').fill('重点比较法拉第效率与电极稳定性');
+
+  // Edit queries BEFORE search -> marks stage 0 as manually overridden & protected.
+  const queryBox = page.getByTestId('pipeline-queries-textarea');
+  await expect(queryBox).toBeVisible();
+  await queryBox.fill('copper electrocatalytic CO2 reduction\n铜基催化剂 电催化 CO2');
+  await expect(page.getByTestId('stage-override-badge-0')).toContainText('已手动修改');
+
+  // Clicking rerun on an overridden stage asks how to handle dirty edits instead of silently overwriting.
+  await expect(page.getByTestId('stage-edit-btn-0')).toBeVisible();
+  await expect(page.getByTestId('stage-approve-btn-0')).toBeVisible();
+  await page.getByTestId('stage-rerun-btn-0').click();
+  await expect(page.getByTestId('stage-confirm-rerun-0')).toBeVisible();
+  await expect(page.getByTestId('stage-confirm-rerun-0')).toContainText('保留手动项并补跑');
+  await expect(page.getByTestId('stage-confirm-rerun-0')).toContainText('确认覆盖重跑');
+});

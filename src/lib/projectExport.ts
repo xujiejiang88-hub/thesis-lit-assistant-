@@ -53,6 +53,42 @@ export function projectTextFiles(project: Project) {
   };
   if (project.review?.text.trim()) files['review.md'] = reviewMarkdown(project);
   if (project.results) files['results-discussion.md'] = discussionMarkdown(project);
+  const paperNotes = Object.entries(project.deepNotes ?? {});
+  const sectionNotes = Object.entries(project.sectionNotes ?? {});
+  if (paperNotes.length || sectionNotes.length) {
+    const paperMap = new Map(project.papers.map((p) => [p.id, p]));
+    const lines: string[] = [`# 深度精读笔记 · ${project.topic}`];
+    if (paperNotes.length) {
+      lines.push('\n## 单篇精读笔记');
+      for (const [paperId, note] of paperNotes) {
+        const paper = paperMap.get(paperId);
+        lines.push(
+          `\n### ${paper?.title ?? paperId}`,
+          `- 研究问题：${note.question}`,
+          `- 研究方法：${note.method}`,
+          `- 主要发现：${note.findings}`,
+          `- 局限性：${note.limitations}`,
+          `- 与课题关联：${note.relevance}`,
+          ...(note.caveat ? [`- 说明：${note.caveat}`] : []),
+        );
+      }
+    }
+    if (sectionNotes.length) {
+      lines.push('\n## 分节深度笔记');
+      for (const [heading, note] of sectionNotes) {
+        lines.push(
+          `\n### ${heading}`,
+          `- 核心问题：${note.question}`,
+          `- 方法对比：${note.method}`,
+          `- 共识与分歧：${note.findings}`,
+          `- 局限与缺口：${note.limitations}`,
+          `- 课题切入价值：${note.relevance}`,
+          ...(note.caveat ? [`- 说明：${note.caveat}`] : []),
+        );
+      }
+    }
+    files['deep-notes.md'] = `${lines.join('\n')}\n`;
+  }
   return files;
 }
 

@@ -3,6 +3,13 @@ import type { BridgeStatus } from '../hooks/useBridgeHealth';
 import { useI18n, type MessageKey } from '../i18n';
 import { copyText } from '../lib/download';
 import { checkBridgeHealth, testConnection } from '../lib/llm';
+import {
+  cloneDefaultPrompts,
+  DEFAULT_PROMPTS,
+  isPromptCustomized,
+  type PromptSettings,
+  type StagePromptKey,
+} from '../lib/prompts';
 import { PROVIDERS, type Backend, type LlmConfig, type Provider } from '../lib/providers';
 import type { Settings } from '../lib/settings';
 import { Button } from './Button';
@@ -14,6 +21,14 @@ const BRIDGE_PRESETS: readonly { id: string; labelKey: MessageKey; command: stri
   { id: 'codex', labelKey: 'settingsBridgePresetCodex', command: 'npm run bridge -- --engine codex' },
   { id: 'agy', labelKey: 'settingsBridgePresetAgy', command: 'npm run bridge -- --engine agy' },
   { id: 'custom', labelKey: 'settingsBridgePresetCustom', command: 'npm run bridge -- --engine custom --cmd <cli>' },
+];
+
+const STAGE_PROMPT_FIELDS: readonly [StagePromptKey, MessageKey][] = [
+  ['keywords', 'settingsStagePromptKeywords'],
+  ['screening', 'settingsStagePromptScreening'],
+  ['summary', 'settingsStagePromptSummary'],
+  ['review', 'settingsStagePromptReview'],
+  ['deepen', 'settingsStagePromptDeepen'],
 ];
 
 interface Props {
@@ -54,12 +69,26 @@ export function SettingsDialog({
   const local = provider === 'bridge';
   const canEditUrl = local || provider === 'custom';
   const activeCommand = BRIDGE_PRESETS.find((preset) => preset.id === presetId)?.command ?? BRIDGE_PRESETS[0]!.command;
+  const promptsCustomized = isPromptCustomized(settings.prompts);
 
   useEffect(() => () => request.current?.abort(), []);
 
   function updateBackend(patch: Partial<Backend>) {
     setNotice('');
     onSettings({ backends: { ...settings.backends, [provider]: { ...settings.backends[provider], ...patch } } });
+  }
+
+  function updatePrompts(patch: Partial<PromptSettings>) {
+    onSettings({ prompts: { ...settings.prompts, ...patch } });
+  }
+
+  function updateStagePrompt(stage: StagePromptKey, value: string) {
+    onSettings({
+      prompts: {
+        ...settings.prompts,
+        stages: { ...settings.prompts.stages, [stage]: value },
+      },
+    });
   }
 
   async function copyBridgeCommand() {
@@ -171,6 +200,14 @@ export function SettingsDialog({
       </section>
 
       <fieldset disabled={testing} className="bare-fields">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.preferBridgeWhenConnected}
+            onChange={(event) => onSettings({ preferBridgeWhenConnected: event.target.checked })}
+          />
+          {t('settingsPreferBridge')}
+        </label>
         <label className="field">
           {t('settingsProvider')}
           <select
@@ -294,6 +331,7 @@ export function SettingsDialog({
         </label>
         <p className="help">{t('settingsEmailHelp')}</p>
       </fieldset>
+
       {notice && (
         <p
           className={noticeTone === 'bad' ? 'callout bad' : noticeTone === 'ok' ? 'callout ok' : 'callout'}
@@ -303,6 +341,70 @@ export function SettingsDialog({
           {notice}
         </p>
       )}
+
+      <section className="settings-prompts-card" aria-labelledby="settings-prompts-heading" data-testid="settings-prompts-card">
+        <div className="keyword-head">
+          <div className="keyword-title-row">
+            <h3 id="settings-prompts-heading">{t('settingsPromptsTitle')}</h3>
+            {promptsCustomized ? <span className="badge zh">{t('settingsPromptsCustomizedBadge')}</span> : null}
+          </div>
+          <Button
+            onClick={() => onSettings({ prompts: cloneDefaultPrompts() })}
+            disabled={!promptsCustomized}
+            data-testid="reset-prompts-btn"
+          >
+            {t('settingsPromptsResetAll')}
+          </Button>
+        </div>
+        <p className="help">{t('settingsPromptsHelp')}</p>
+        <label className="field">
+          {t('settingsSystemPromptLabel')}
+          <textarea
+            rows={3}
+            value={settings.prompts.systemPrompt}
+            data-testid="settings-system-prompt"
+            onChange={(event) => updatePrompts({ systemPrompt: event.target.value })}
+          />
+        </label>
+        <label className="field">
+          {t('settingsUserPromptLabel')}
+          <textarea
+            rows={3}
+            value={settings.prompts.userPrompt}
+            data-testid="settings-user-prompt"
+            onChange={(event) => updatePrompts({ userPrompt: event.target.value })}
+          />
+        </label>
+        <details className="stage-prompts-details">
+          <summary>{t('settingsStagePromptsToggle')}</summary>
+          <div className="stage-prompts-list">
+            {STAGE_PROMPT_FIELDS.map(([key, labelKey]) => (
+              <div className="field" key={key}>
+                <div className="keyword-head">
+                  <label htmlFor={`stage-prompt-${key}`}>{t(labelKey)}</label>
+                  {settings.prompts.stages[key].trim() !== DEFAULT_PROMPTS.stages[key].trim() ? (
+                    <button
+                      type="button"
+                      className="text-link-btn"
+                      onClick={() => updateStagePrompt(key, DEFAULT_PROMPTS.stages[key])}
+                    >
+                      {t('settingsPromptsResetOne')}
+                    </button>
+                  ) : null}
+                </div>
+                <textarea
+                  id={`stage-prompt-${key}`}
+                  rows={2}
+                  value={settings.prompts.stages[key]}
+                  data-testid={`settings-stage-prompt-${key}`}
+                  onChange={(event) => updateStagePrompt(key, event.target.value)}
+                />
+              </div>
+            ))}
+          </div>
+        </details>
+      </section>
+
       <p className="hero-privacy-bar settings-privacy-bar">{t('settingsPrivacyNote')}</p>
     </Dialog>
   );

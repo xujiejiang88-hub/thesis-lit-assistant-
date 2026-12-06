@@ -1,4 +1,5 @@
 import { backendModel, backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
+import { cloneDefaultPrompts, normalizePrompts, type PromptSettings } from './prompts';
 
 const SETTINGS_KEY = 'tla.settings.v1';
 const API_KEY_STORAGE = 'tla.apikey.v1';
@@ -8,13 +9,19 @@ export interface Settings {
   backends: Record<Provider, Backend>;
   mailto: string;
   rememberKey: boolean;
+  preferBridgeWhenConnected: boolean;
+  prompts: PromptSettings;
 }
 
 export type Credentials = Partial<Record<Provider, { scope: string; key: string }>>;
 
 function defaults(): Settings {
   return {
-    provider: 'grok', mailto: '', rememberKey: false,
+    provider: 'grok',
+    mailto: '',
+    rememberKey: false,
+    preferBridgeWhenConnected: true,
+    prompts: cloneDefaultPrompts(),
     backends: {
       grok: { ...PROVIDERS.grok }, deepseek: { ...PROVIDERS.deepseek }, kimi: { ...PROVIDERS.kimi },
       custom: { ...PROVIDERS.custom }, bridge: { ...PROVIDERS.bridge },
@@ -29,6 +36,8 @@ export function loadSettings(): Settings {
     if (data.provider && Object.hasOwn(PROVIDERS, data.provider)) settings.provider = data.provider;
     settings.mailto = typeof data.mailto === 'string' ? data.mailto : '';
     settings.rememberKey = data.rememberKey === true;
+    settings.preferBridgeWhenConnected = data.preferBridgeWhenConnected !== false;
+    settings.prompts = normalizePrompts(data.prompts);
     if (typeof data.model === 'string' && data.model.trim()) settings.backends.grok.model = data.model;
     for (const provider of Object.keys(PROVIDERS) as Provider[]) {
       const stored = data.backends?.[provider];

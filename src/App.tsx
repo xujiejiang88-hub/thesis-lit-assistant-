@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Button } from './components/Button';
 import { DemoBanner } from './components/DemoBanner';
 import { KeywordPanel } from './components/KeywordPanel';
@@ -24,13 +24,15 @@ import { formatBibTeX, formatBibTeXList } from './lib/bibtex';
 import type { LiteratureOutline } from './lib/citations';
 import { dedupePapers } from './lib/dedupe';
 import { copyText, downloadText } from './lib/download';
+import { cnkiSearchUrl, googleScholarSearchUrl } from './lib/externalLinks';
 import { formatGbt7714, formatGbtList } from './lib/gbt7714';
 import { draftOutline, suggestKeywords, summarizePaper } from './lib/literatureAi';
-import { PROVIDERS } from './lib/providers';
-import { mergePapers, searchPapers } from './lib/search';
+import { deepenPaper } from './lib/pipelineAi';
+import { PROVIDERS, type LlmConfig } from './lib/providers';
+import { filterAndSortPapers, mergePapers, searchPapers, type PostSearchFilter } from './lib/search';
 import { isEmail } from './lib/text';
 import { findOpenAccess } from './lib/unpaywall';
-import type { KeywordSuggestion, Paper, PaperSummary, SortKey, SourceId } from './types';
+import type { DeepNote, KeywordSuggestion, Paper, PaperSource, PaperSummary, SortKey, SourceId } from './types';
 
 const EXAMPLES = [
   'CO2 电催化还原 铜基催化剂',
@@ -59,12 +61,13 @@ interface OutlinePack {
 
 export default function App() {
   const { locale, t } = useI18n();
-  const { settings, updateSettings, apiKey, config, bridgeConfig, setApiKey } = useSettings();
+  const { settings, updateSettings, apiKey, config, bridgeConfig, cloudFallbackConfig, setApiKey } = useSettings();
   const reading = useReadingList();
   const [view, setView] = useState<View>('pipeline');
   const [demoMode, setDemoMode] = useState(false);
   const bridge = useBridgeHealth(bridgeConfig, demoMode);
   const projects = useProjects();
+  const libraryPapers = reading.items.map((item) => item.paper);
   const libraryImports = reading.items.filter((item) => item.paper.sources.includes('imported')).map((item) => item.paper);
   const manualRequests = useRef<AbortController | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -106,10 +109,44 @@ export default function App() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summaries, setSummaries] = useState<Record<string, PaperSummary>>({});
+  const [deepNotes, setDeepNotes] = useState<Record<string, DeepNote>>({});
+  const [deepLoading, setDeepLoading] = useState(false);
+  const [deepError, setDeepError] = useState<string | null>(null);
+  const [postFilter, setPostFilter] = useState<PostSearchFilter>({
+    sort: 'relevance',
+    oaOnly: false,
+    source: 'all',
+    minCitations: 0,
+    text: '',
+  });
   const [pdfPreview, setPdfPreview] = useState<{ title: string; url: string } | null>(null);
   const [oaLookupId, setOaLookupId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [status, setStatus] = useState('');
+
+  const effectiveConfig: LlmConfig = useMemo(() => {
+    const preferBridge =
+      settings.preferBridgeWhenConnected &&
+      bridge.status === 'connected' &&
+      Boolean(bridgeConfig.apiKey.trim());
+    const base = preferBridge ? bridgeConfig : config;
+    const fallbackConfig = base.provider === 'bridge' ? cloudFallbackConfig : null;
+    return {
+      ...base,
+      fallbackConfig,
+      onFallback: ({ to, reason }) => {
+        setToast(t('pipelineFallbackNotice', { reason, provider: PROVIDERS[to].label }));
+      },
+    };
+  }, [settings.preferBridgeWhenConnected, bridge.status, bridgeConfig, config, cloudFallbackConfig, t]);
+
+  const visiblePapers = useMemo(() => filterAndSortPapers(papers, postFilter), [papers, postFilter]);
+  const hasActivePostFilter =
+    postFilter.sort !== 'relevance' ||
+    postFilter.oaOnly ||
+    postFilter.source !== 'all' ||
+    postFilter.minCitations > 0 ||
+    postFilter.text.trim().length > 0;
 
   useEffect(() => {
     if (!toast) return;
@@ -125,7 +162,7 @@ export default function App() {
   const visibleKeywords = demo?.keywords ?? keywords;
   const savedIds = new Set(reading.items.map((item) => item.id));
   const selectedList = [...selected.values()];
-  const exportPapers = selectedList.length > 0 ? selectedList : papers;
+  const exportPapers = selectedList.length > 0 ? selectedList : visiblePapers;
   const selectedIds = selectedList.map((paper) => paper.id).join('|');
 
   function manualSignal() {
@@ -148,6 +185,7 @@ export default function App() {
     setMinCitations(0);
     setOaOnly(false);
     setSort('relevance');
+    setPostFilter({ sort: 'relevance', oaOnly: false, source: 'all', minCitations: 0, text: '' });
     setKeywords(null);
     setKeywordTopic('');
     setKeywordError(null);
@@ -229,7 +267,7 @@ export default function App() {
       setKeywordError(t('errNeedTopic'));
       return;
     }
-    if (!apiKey.trim()) {
+    if (!effectiveConfig.apiKey.trim()) {
       setKeywordError(t('errNeedKey'));
       setSettingsOpen(true);
       return;
@@ -238,7 +276,7 @@ export default function App() {
     setKeywordError(null);
     const signal = manualSignal();
     try {
-      const result = await suggestKeywords({ config, topic, signal });
+      const result = await suggestKeywords({ config: effectiveConfig, topic, prompts: settings.prompts, signal });
       if (signal.aborted) return;
       setKeywords(result);
       setKeywordTopic(topic.trim());
@@ -293,6 +331,7 @@ export default function App() {
       }, signal);
       if (signal.aborted) return;
       setPapers(report.papers);
+      setPostFilter((prev) => ({ ...prev, sort }));
       setWarnings([...localWarnings, ...report.warnings]);
       setFetched(report.fetched);
       setHasMore(report.hasMore);
@@ -341,7 +380,7 @@ export default function App() {
       setOutlineError(t('errNoPapersForOutline'));
       return;
     }
-    if (!apiKey.trim()) {
+    if (!effectiveConfig.apiKey.trim()) {
       setOutlineError(t('errNeedKey'));
       setSettingsOpen(true);
       return;
@@ -351,7 +390,7 @@ export default function App() {
     setOutlineError(null);
     const signal = manualSignal();
     try {
-      const result = await draftOutline({ config, topic, papers: batch, signal });
+      const result = await draftOutline({ config: effectiveConfig, topic, papers: batch, prompts: settings.prompts, signal });
       if (signal.aborted) return;
       setOutlinePack({ ...result, signature: batch.map((paper) => paper.id).join('|') });
       setToast(t('toastOutlineReady'));
@@ -372,7 +411,7 @@ export default function App() {
       setSummaryLoading(false);
       return;
     }
-    if (!apiKey.trim()) {
+    if (!effectiveConfig.apiKey.trim()) {
       setSummary(null);
       setSummaryError(t('errNeedKeySummary'));
       setSettingsOpen(true);
@@ -380,10 +419,11 @@ export default function App() {
     }
     setSummary(null);
     setSummaryError(null);
+    setDeepError(null);
     setSummaryLoading(true);
     const signal = manualSignal();
     try {
-      const result = await summarizePaper({ config, topic, paper, signal });
+      const result = await summarizePaper({ config: effectiveConfig, topic, paper, prompts: settings.prompts, signal });
       if (signal.aborted) return;
       setSummary(result);
       setSummaries((prev) => ({ ...prev, [paper.id]: result }));
@@ -392,6 +432,34 @@ export default function App() {
       if (!signal.aborted) setSummaryError(error instanceof Error ? error.message : t('errSummaryFailed'));
     } finally {
       if (!signal.aborted) setSummaryLoading(false);
+    }
+  }
+
+  async function deepenTargetPaper(paper: Paper, oaText?: string) {
+    if (demoMode) return;
+    if (!effectiveConfig.apiKey.trim()) {
+      setDeepError(t('errNeedKeySummary'));
+      setSettingsOpen(true);
+      return;
+    }
+    setDeepLoading(true);
+    setDeepError(null);
+    const signal = manualSignal();
+    try {
+      const note = await deepenPaper({
+        config: effectiveConfig,
+        topic,
+        paper,
+        oaText,
+        prompts: settings.prompts,
+        signal,
+      });
+      if (signal.aborted) return;
+      setDeepNotes((prev) => ({ ...prev, [paper.id]: note }));
+    } catch (error) {
+      if (!signal.aborted) setDeepError(error instanceof Error ? error.message : t('errSummaryFailed'));
+    } finally {
+      if (!signal.aborted) setDeepLoading(false);
     }
   }
 
@@ -487,14 +555,14 @@ export default function App() {
                 className={
                   demoMode
                     ? 'key-state is-demo'
-                    : config.provider === 'bridge' && bridge.status === 'connected'
+                    : effectiveConfig.provider === 'bridge' && bridge.status === 'connected'
                       ? 'key-state is-ok'
                       : 'key-state'
                 }
               >
                 {demoMode
                   ? t('demoActiveBadge')
-                  : config.provider === 'bridge'
+                  : effectiveConfig.provider === 'bridge'
                     ? bridge.status === 'connected'
                       ? bridge.engine
                         ? `${t('statusBridgeConnected')} (${bridge.engine})`
@@ -526,8 +594,11 @@ export default function App() {
         {view === 'pipeline' ? (
           <PipelineView
             workspace={projects}
-            config={config}
+            config={effectiveConfig}
+            bridgeEngine={bridge.engine}
+            prompts={settings.prompts}
             email={settings.mailto}
+            libraryPapers={libraryPapers}
             libraryImports={libraryImports}
             onSettings={() => setSettingsOpen(true)}
             onImport={() => navigate('library')}
@@ -538,7 +609,7 @@ export default function App() {
           <ResultsView
             key={projects.project?.id ?? 'none'}
             workspace={projects}
-            config={config}
+            config={effectiveConfig}
             email={settings.mailto}
             onProject={() => navigate('pipeline')}
             onSettings={() => setSettingsOpen(true)}
@@ -668,8 +739,9 @@ export default function App() {
                   <label htmlFor="sort">{t('sortLabel')}</label>
                   <select id="sort" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
                     <option value="relevance">{t('sortRelevance')}</option>
-                    <option value="citations">{t('sortCitations')}</option>
                     <option value="year">{t('sortYear')}</option>
+                    <option value="year_asc">{t('sortYearAsc')}</option>
+                    <option value="citations">{t('sortCitations')}</option>
                   </select>
                 </div>
                 <div className="source-row">
@@ -707,8 +779,27 @@ export default function App() {
                 <Button variant="primary" type="submit" disabled={searching}>
                   {searching ? t('btnSearchLoading') : t('btnSearch')}
                 </Button>
+                <a
+                  className="btn ghost"
+                  href={googleScholarSearchUrl(query || topic)}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-testid="search-open-scholar"
+                >
+                  {t('btnOpenGoogleScholar')}
+                </a>
+                <a
+                  className="btn ghost"
+                  href={cnkiSearchUrl(query || topic)}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-testid="search-open-cnki"
+                >
+                  {t('btnOpenCnki')}
+                </a>
                 <p className="help">{t('searchHelp', { perPage: PER_PAGE })}</p>
               </div>
+              <p className="help external-note">{t('externalSearchNote')}</p>
             </form>
 
             <div className="workspace">
@@ -739,6 +830,90 @@ export default function App() {
                     ))}
                   </div>
                 ) : null}
+                {searched && papers.length > 0 ? (
+                  <div className="post-filter-bar" role="region" aria-label={t('postFilterToolbarAria')} data-testid="post-search-toolbar">
+                    <label className="field">
+                      <span>{t('postFilterSortLabel')}</span>
+                      <select
+                        value={postFilter.sort}
+                        data-testid="post-filter-sort"
+                        onChange={(event) =>
+                          setPostFilter((prev) => ({ ...prev, sort: event.target.value as SortKey }))
+                        }
+                      >
+                        <option value="relevance">{t('sortRelevance')}</option>
+                        <option value="year">{t('sortYear')}</option>
+                        <option value="year_asc">{t('sortYearAsc')}</option>
+                        <option value="citations">{t('sortCitations')}</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>{t('postFilterSourceLabel')}</span>
+                      <select
+                        value={postFilter.source}
+                        data-testid="post-filter-source"
+                        onChange={(event) =>
+                          setPostFilter((prev) => ({ ...prev, source: event.target.value as 'all' | PaperSource }))
+                        }
+                      >
+                        <option value="all">{t('postFilterSourceAll')}</option>
+                        <option value="openalex">OpenAlex</option>
+                        <option value="crossref">Crossref</option>
+                        <option value="semanticscholar">{t('paperBadgeS2')}</option>
+                        <option value="imported">{t('paperBadgeImported')}</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>{t('postFilterMinCitesLabel')}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        value={postFilter.minCitations}
+                        data-testid="post-filter-min-cites"
+                        onChange={(event) => {
+                          const next = Number(event.target.value);
+                          if (Number.isFinite(next)) setPostFilter((prev) => ({ ...prev, minCitations: Math.max(0, next) }));
+                        }}
+                      />
+                    </label>
+                    <label className="field post-filter-search">
+                      <span>{t('postFilterToolbarAria')}</span>
+                      <input
+                        value={postFilter.text}
+                        placeholder={t('postFilterTextPlaceholder')}
+                        data-testid="post-filter-text"
+                        onChange={(event) => setPostFilter((prev) => ({ ...prev, text: event.target.value }))}
+                      />
+                    </label>
+                    <div className="post-filter-meta">
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={postFilter.oaOnly}
+                          data-testid="post-filter-oa"
+                          onChange={(event) => setPostFilter((prev) => ({ ...prev, oaOnly: event.target.checked }))}
+                        />
+                        {t('oaOnly')}
+                      </label>
+                      <span className="status-line meta-num" data-testid="post-filter-count">
+                        {t('postFilterShowing', { shown: visiblePapers.length, total: papers.length })}
+                      </span>
+                      {hasActivePostFilter ? (
+                        <button
+                          type="button"
+                          className="text-link-btn"
+                          data-testid="post-filter-reset"
+                          onClick={() =>
+                            setPostFilter({ sort: 'relevance', oaOnly: false, source: 'all', minCitations: 0, text: '' })
+                          }
+                        >
+                          {t('postFilterReset')}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
                 {searching && papers.length === 0 ? (
                   <div className="skeletons" aria-hidden="true">
                     <div className="skeleton" />
@@ -748,7 +923,13 @@ export default function App() {
                 ) : null}
                 {!searched && !searching ? (
                   <div className="empty">
-                    <p>{t('emptyInitialTitle')}</p>
+                    <div className="empty-icon" aria-hidden="true">
+                      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                    <p className="empty-title">{t('emptyInitialTitle')}</p>
                     <p className="help">{t('emptyInitialBody')}</p>
                     <div className="actions">
                       <Button variant="primary" onClick={startDemoMode}>
@@ -757,13 +938,24 @@ export default function App() {
                     </div>
                   </div>
                 ) : null}
-                {searched && !searching && papers.length === 0 ? (
+                {searched && !searching && visiblePapers.length === 0 ? (
                   <div className="empty">
-                    <p>{t('emptyNoMatchesTitle')}</p>
+                    <p className="empty-title">{t('emptyNoMatchesTitle')}</p>
                     <p className="help">{t('emptyNoMatchesBody')}</p>
+                    {hasActivePostFilter ? (
+                      <div className="actions">
+                        <Button
+                          onClick={() =>
+                            setPostFilter({ sort: 'relevance', oaOnly: false, source: 'all', minCitations: 0, text: '' })
+                          }
+                        >
+                          {t('postFilterReset')}
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
-                {papers.map((paper, index) => (
+                {visiblePapers.map((paper, index) => (
                   <PaperCard
                     key={paper.id}
                     paper={paper}
@@ -839,6 +1031,7 @@ export default function App() {
             <ReferenceImports
               email={settings.mailto}
               projectName={projects.project?.topic}
+              currentQuery={query || topic || projects.project?.topic || ''}
               disabled={projects.busy || projects.loading}
               onImport={(found) => {
                 const marked = found.map((paper): Paper => paper.sources.includes('imported')
@@ -904,12 +1097,16 @@ export default function App() {
         <SummaryDialog
           paper={summaryTarget}
           summary={visibleSummary}
+          deepNote={deepNotes[summaryTarget.id] ?? null}
           loading={summaryLoading}
+          deepLoading={deepLoading}
           error={demo ? (visibleSummary ? null : t('demoSummaryFallbackNotice')) : summaryError}
+          deepError={deepError}
           demoMode={demoMode}
           saved={savedIds.has(summaryTarget.id)}
           onClose={closeSummary}
           onRetry={() => void openSummary(summaryTarget, true)}
+          onDeepen={(oaText) => void deepenTargetPaper(summaryTarget, oaText)}
           onSave={() => savePapers([summaryTarget], visibleSummary)}
         />
       ) : null}

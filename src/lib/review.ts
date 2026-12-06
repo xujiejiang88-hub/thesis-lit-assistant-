@@ -49,3 +49,74 @@ export function reviewFromJson(data: Record<string, unknown>, papers: readonly P
   }
   return review;
 }
+
+export interface ReviewSection {
+  heading: string;
+  body: string;
+}
+
+export interface ParsedReview {
+  title: string;
+  preamble: string;
+  sections: ReviewSection[];
+}
+
+export function parseReviewSections(markdown: string): ParsedReview {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  let title = '';
+  const preambleLines: string[] = [];
+  const sections: ReviewSection[] = [];
+  let current: { heading: string; lines: string[] } | null = null;
+
+  for (const line of lines) {
+    const h1 = line.match(/^#\s+(.+)$/);
+    if (h1 && !title && !current && sections.length === 0) {
+      title = h1[1]!.trim();
+      continue;
+    }
+    const h2 = line.match(/^##\s+(.+)$/);
+    if (h2) {
+      if (current) {
+        sections.push({ heading: current.heading, body: current.lines.join('\n').trim() });
+      }
+      current = { heading: h2[1]!.trim(), lines: [] };
+      continue;
+    }
+    if (current) current.lines.push(line);
+    else preambleLines.push(line);
+  }
+  if (current) {
+    sections.push({ heading: current.heading, body: current.lines.join('\n').trim() });
+  }
+  return {
+    title: title || '文献综述',
+    preamble: preambleLines.join('\n').trim(),
+    sections,
+  };
+}
+
+export function serializeReviewSections(parsed: ParsedReview): string {
+  const chunks: string[] = [`# ${parsed.title.trim() || '文献综述'}`];
+  if (parsed.preamble.trim()) chunks.push(parsed.preamble.trim());
+  for (const section of parsed.sections) {
+    const heading = section.heading.trim();
+    if (!heading) continue;
+    const body = section.body.trim();
+    chunks.push(body ? `## ${heading}\n\n${body}` : `## ${heading}`);
+  }
+  return chunks.join('\n\n');
+}
+
+export function replaceReviewSection(
+  markdown: string,
+  sectionIndex: number,
+  nextHeading: string,
+  nextBody: string,
+): string {
+  const parsed = parseReviewSections(markdown);
+  if (sectionIndex < 0 || sectionIndex >= parsed.sections.length) return markdown;
+  const sections = parsed.sections.map((section, idx) =>
+    idx === sectionIndex ? { heading: nextHeading.trim() || section.heading, body: nextBody.trim() } : section,
+  );
+  return serializeReviewSections({ ...parsed, sections });
+}

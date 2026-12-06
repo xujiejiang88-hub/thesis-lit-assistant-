@@ -9,7 +9,7 @@ export function crossrefFilter(yearFrom: number, yearTo: number): string {
 
 export function crossrefSort(sort: SortKey): string {
   if (sort === 'citations') return 'is-referenced-by-count';
-  if (sort === 'year') return 'published';
+  if (sort === 'year' || sort === 'year_asc') return 'published';
   return 'relevance';
 }
 
@@ -20,7 +20,7 @@ export function buildCrossrefUrl(params: SearchParams): string {
   url.searchParams.set('rows', String(params.perPage));
   url.searchParams.set('offset', String((params.page - 1) * params.perPage));
   url.searchParams.set('sort', crossrefSort(params.sort));
-  url.searchParams.set('order', 'desc');
+  url.searchParams.set('order', params.sort === 'year_asc' ? 'asc' : 'desc');
   url.searchParams.set(
     'select',
     'DOI,title,author,container-title,issued,abstract,is-referenced-by-count,type,volume,issue,page,URL',

@@ -8,9 +8,11 @@ import {
   type ParsedReadingList,
   type ReadingItem,
 } from '../lib/readingList';
-import type { LlmConfig } from '../lib/providers';
+import type { LlmConfig, Provider } from '../lib/providers';
 import { credentialScope, loadCredentials, loadSettings, saveSettings, type Settings } from '../lib/settings';
 import type { Paper, PaperSummary } from '../types';
+
+const CLOUD_FALLBACK_ORDER: readonly Exclude<Provider, 'bridge'>[] = ['deepseek', 'kimi', 'grok', 'custom'];
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
@@ -19,10 +21,6 @@ export function useSettings() {
   const scope = credentialScope(settings);
   const stored = credentials?.[provider];
   const apiKey = stored && stored.scope === scope && typeof stored.key === 'string' ? stored.key : '';
-  const config: LlmConfig = useMemo(
-    () => ({ ...settings.backends[provider], provider, apiKey }),
-    [settings.backends, provider, apiKey],
-  );
 
   const bridgeScope = credentialScope(settings, 'bridge');
   const bridgeStored = credentials?.bridge;
@@ -34,6 +32,30 @@ export function useSettings() {
     [settings.backends.bridge, bridgeKey],
   );
 
+  const cloudFallbackConfig: LlmConfig | null = useMemo(() => {
+    const candidates: Exclude<Provider, 'bridge'>[] = provider !== 'bridge'
+      ? [provider, ...CLOUD_FALLBACK_ORDER.filter((p) => p !== provider)]
+      : [...CLOUD_FALLBACK_ORDER];
+    for (const candidate of candidates) {
+      const candidateScope = credentialScope(settings, candidate);
+      const entry = credentials?.[candidate];
+      if (entry && entry.scope === candidateScope && typeof entry.key === 'string' && entry.key.trim()) {
+        return { ...settings.backends[candidate], provider: candidate, apiKey: entry.key };
+      }
+    }
+    return null;
+  }, [credentials, provider, settings]);
+
+  const config: LlmConfig = useMemo(
+    () => ({
+      ...settings.backends[provider],
+      provider,
+      apiKey,
+      fallbackConfig: provider === 'bridge' ? cloudFallbackConfig : null,
+    }),
+    [settings.backends, provider, apiKey, cloudFallbackConfig],
+  );
+
   useEffect(() => {
     saveSettings(settings, credentials);
   }, [settings, credentials]);
@@ -41,7 +63,7 @@ export function useSettings() {
   const updateSettings = (patch: Partial<Settings>) => setSettings((prev) => ({ ...prev, ...patch }));
   const setApiKey = (key: string) => setCredentials((prev) => ({ ...prev, [provider]: { scope, key } }));
 
-  return { settings, updateSettings, apiKey, config, bridgeConfig, setApiKey };
+  return { settings, updateSettings, apiKey, config, bridgeConfig, cloudFallbackConfig, setApiKey };
 }
 
 export function useReadingList() {

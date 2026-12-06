@@ -3,7 +3,7 @@ import { normalizeDoi } from './ids';
 import { searchCrossref } from './crossref';
 import { searchOpenAlex } from './openalex';
 import { searchSemanticScholar } from './semanticscholar';
-import type { AuthorName, Paper, SearchParams, SortKey, SourceId } from '../types';
+import type { AuthorName, Paper, PaperSource, SearchParams, SortKey, SourceId } from '../types';
 
 export interface SearchReport {
   papers: Paper[];
@@ -58,15 +58,44 @@ function passes(paper: Paper, params: SearchParams): boolean {
   return true;
 }
 
-function sortPapers(papers: Paper[], sort: SortKey): Paper[] {
-  if (sort === 'relevance') return papers;
+export interface PostSearchFilter {
+  sort: SortKey;
+  oaOnly: boolean;
+  source: 'all' | PaperSource;
+  minCitations: number;
+  text: string;
+}
+
+export function sortPapers(papers: readonly Paper[], sort: SortKey): Paper[] {
+  if (sort === 'relevance') return [...papers];
   const copy = [...papers];
   if (sort === 'citations') {
     copy.sort((left, right) => (right.citations ?? -1) - (left.citations ?? -1));
+  } else if (sort === 'year_asc') {
+    copy.sort((left, right) => {
+      const ly = left.year ?? Number.MAX_SAFE_INTEGER;
+      const ry = right.year ?? Number.MAX_SAFE_INTEGER;
+      return ly - ry;
+    });
   } else {
     copy.sort((left, right) => (right.year ?? -1) - (left.year ?? -1));
   }
   return copy;
+}
+
+export function filterAndSortPapers(papers: readonly Paper[], filter: PostSearchFilter): Paper[] {
+  const needle = filter.text.trim().toLowerCase();
+  const filtered = papers.filter((paper) => {
+    if (filter.oaOnly && !paper.isOpenAccess) return false;
+    if (filter.source !== 'all' && !paper.sources.includes(filter.source)) return false;
+    if (filter.minCitations > 0 && (paper.citations ?? 0) < filter.minCitations) return false;
+    if (needle) {
+      const hay = `${paper.title} ${paper.venue} ${paper.abstract} ${paper.authors.map((a) => a.displayName).join(' ')}`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+  return sortPapers(filtered, filter.sort);
 }
 
 async function attempt(source: SourceId, run: () => Promise<Paper[]>): Promise<{
