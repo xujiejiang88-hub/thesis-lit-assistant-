@@ -20,7 +20,9 @@ export function resolveExecutable(command, { platform = process.platform, path =
   for (const dir of dirs) {
     for (const extension of extensions) {
       const file = resolve(dir.replace(/^"|"$/g, ''), command + extension);
-      if (!exists(file, windows ? constants.F_OK : constants.X_OK)) continue;
+      // JS modules are launched via Node, so they need not be +x on Unix CI runners.
+      const mode = windows || /\.[cm]?js$/i.test(file) ? constants.F_OK : constants.X_OK;
+      if (!exists(file, mode)) continue;
       if (windows && /\.(?:cmd|bat)$/i.test(file)) {
         // npm's generated batch shims locate a Node entry point relative to the shim.
         // Read that target and run Node directly so no prompt ever enters cmd.exe.
@@ -37,7 +39,7 @@ export function resolveExecutable(command, { platform = process.platform, path =
       return { file, args: [] };
     }
   }
-  throw new Error(`找不到可直接执行的 ${command}。Windows 上请使用 .exe、Node 脚本或标准 npm .cmd 包装器。`);
+  throw new Error(`找不到可直接执行的 ${command}。请使用可执行文件、Node 脚本（.js/.mjs/.csl）或标准 npm 包装器。`);
 }
 
 const OUTPUT_LIMIT = 2_000_000;
