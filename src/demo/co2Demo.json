@@ -1,0 +1,421 @@
+{
+  "metadataSource": "OpenAlex API (https://api.openalex.org/works) snapshot fetched 2026-12-06",
+  "topic": {
+    "zh": "CO2 电催化还原 铜基催化剂",
+    "en": "Electrocatalytic CO2 reduction on copper-based catalysts"
+  },
+  "query": "CO2 electroreduction copper catalyst multicarbon",
+  "yearFrom": 2018,
+  "yearTo": 2026,
+  "keywords": {
+    "englishKeywords": [
+      "electrochemical CO2 reduction",
+      "copper-based catalyst",
+      "C-C coupling",
+      "multicarbon products (C2+)",
+      "gas diffusion electrode",
+      "acidic CO2 electrolysis",
+      "techno-economic analysis"
+    ],
+    "chineseKeywords": [
+      "CO2电催化还原",
+      "铜基催化剂",
+      "C-C偶联",
+      "多碳产物（C2+）",
+      "气体扩散电极",
+      "酸性电解质",
+      "技术经济分析"
+    ],
+    "booleanQueryEn": "(\"electrochemical CO2 reduction\" OR \"CO2 electroreduction\" OR \"CO2RR\") AND (\"copper\" OR \"Cu-based\") AND (\"C2+\" OR \"ethylene\" OR \"multicarbon\" OR \"C-C coupling\")",
+    "booleanQueryZh": "(\"二氧化碳电催化还原\" OR \"CO2电还原\") AND (\"铜基催化剂\" OR \"Cu催化剂\") AND (\"乙烯\" OR \"多碳产物\" OR \"C-C偶联\")",
+    "suggestedQuery": "electrochemical CO2 reduction copper catalyst multicarbon"
+  },
+  "papers": [
+    {
+      "id": "doi:10.1021/acs.chemrev.8b00705",
+      "doi": "10.1021/acs.chemrev.8b00705",
+      "title": "Progress and Perspectives of Electrochemical CO2 Reduction on Copper in Aqueous Electrolyte",
+      "authors": [
+        { "displayName": "Stephanie Anne Nitopi", "given": null, "family": null },
+        { "displayName": "Erlend Bertheussen", "given": null, "family": null },
+        { "displayName": "Søren Bertelsen Scott", "given": null, "family": null },
+        { "displayName": "Xinyan Liu", "given": null, "family": null },
+        { "displayName": "Albert K. Engstfeld", "given": null, "family": null },
+        { "displayName": "Sebastian Horch", "given": null, "family": null },
+        { "displayName": "Brian Joseph Seger", "given": null, "family": null },
+        { "displayName": "Ifan E. L. Stephens", "given": null, "family": null },
+        { "displayName": "Karen Chan", "given": null, "family": null },
+        { "displayName": "Christopher Hahn", "given": null, "family": null },
+        { "displayName": "Jens K. Nørskov", "given": null, "family": null },
+        { "displayName": "Thomas Francisco Jaramillo", "given": null, "family": null },
+        { "displayName": "Ib Chorkendorff", "given": null, "family": null }
+      ],
+      "year": 2019,
+      "venue": "Chemical Reviews",
+      "citations": 5710,
+      "abstract": "To date, copper is the only heterogeneous catalyst that has shown a propensity to produce valuable hydrocarbons and alcohols, such as ethylene and ethanol, from electrochemical CO2 reduction (CO2R). There are variety of factors that impact CO2R activity and selectivity, including the catalyst surface structure, morphology, composition, the choice of electrolyte ions and pH, and the electrochemical cell design. Many of these factors are often intertwined, which can complicate catalyst discovery and design efforts. Here we take a broad and historical view of these different aspects and their complex interplay in CO2R catalysis on Cu, with the purpose of providing new insights, critical evaluations, and guidance to the field with regard to research directions and best practices. First, we describe the various experimental probes and complementary theoretical methods that have been used to discern the mechanisms by which products are formed, and next we present our current understanding of the complex reaction networks for CO2R on Cu. We then analyze two key methods that have been used in attempts to alter the activity and selectivity of Cu: nanostructuring and the formation of bimetallic electrodes. Finally, we offer some perspectives on the future outlook for electrochemical CO2R.",
+      "isOpenAccess": true,
+      "oaUrl": "https://doi.org/10.1021/acs.chemrev.8b00705",
+      "volume": "119",
+      "issue": "12",
+      "pages": "7610-7672",
+      "language": "en",
+      "type": "review",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.1126/science.aay4217",
+      "doi": "10.1126/science.aay4217",
+      "title": "CO 2 electrolysis to multicarbon products at activities greater than 1 A cm −2",
+      "authors": [
+        { "displayName": "Francisco Pelayo García de Arquer", "given": null, "family": null },
+        { "displayName": "Cao‐Thang Dinh", "given": null, "family": null },
+        { "displayName": "Adnan Ozden", "given": null, "family": null },
+        { "displayName": "Joshua Wicks", "given": null, "family": null },
+        { "displayName": "Christopher McCallum", "given": null, "family": null },
+        { "displayName": "Ahmad R. Kirmani", "given": null, "family": null },
+        { "displayName": "Dae‐Hyun Nam", "given": null, "family": null },
+        { "displayName": "Christine M. Gabardo", "given": null, "family": null },
+        { "displayName": "Ali Seifitokaldani", "given": null, "family": null },
+        { "displayName": "Xue Wang", "given": null, "family": null },
+        { "displayName": "Yuguang Li", "given": null, "family": null },
+        { "displayName": "Fengwang Li", "given": null, "family": null },
+        { "displayName": "Jonathan P. Edwards", "given": null, "family": null },
+        { "displayName": "Lee J. Richter", "given": null, "family": null },
+        { "displayName": "Steven J. Thorpe", "given": null, "family": null },
+        { "displayName": "David A. Sinton", "given": null, "family": null },
+        { "displayName": "Edward Hartley Sargent", "given": null, "family": null }
+      ],
+      "year": 2020,
+      "venue": "Science",
+      "citations": 1628,
+      "abstract": "Electrolysis offers an attractive route to upgrade greenhouse gases such as carbon dioxide (CO2) to valuable fuels and feedstocks; however, productivity is often limited by gas diffusion through a liquid electrolyte to the surface of the catalyst. Here, we present a catalyst:ionomer bulk heterojunction (CIBH) architecture that decouples gas, ion, and electron transport. The CIBH comprises a metal and a superfine ionomer layer with hydrophobic and hydrophilic functionalities that extend gas and ion transport from tens of nanometers to the micrometer scale. By applying this design strategy, we achieved CO2 electroreduction on copper in 7 M potassium hydroxide electrolyte (pH ≈ 15) with an ethylene partial current density of 1.3 amperes per square centimeter at 45% cathodic energy efficiency.",
+      "isOpenAccess": true,
+      "oaUrl": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13531662/pdf/nihms-1616337.pdf",
+      "volume": "367",
+      "issue": "6478",
+      "pages": "661-666",
+      "language": "en",
+      "type": "article",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.1126/science.abg6582",
+      "doi": "10.1126/science.abg6582",
+      "title": "CO 2 electrolysis to multicarbon products in strong acid",
+      "authors": [
+        { "displayName": "Jianan Erick Huang", "given": null, "family": null },
+        { "displayName": "Fengwang Li", "given": null, "family": null },
+        { "displayName": "Adnan Ozden", "given": null, "family": null },
+        { "displayName": "Armin Sedighian Rasouli", "given": null, "family": null },
+        { "displayName": "Francisco Pelayo García de Arquer", "given": null, "family": null },
+        { "displayName": "Shijie Liu", "given": null, "family": null },
+        { "displayName": "Shuzhen Zhang", "given": null, "family": null },
+        { "displayName": "Mingchuan Luo", "given": null, "family": null },
+        { "displayName": "Xue Wang", "given": null, "family": null },
+        { "displayName": "Yanwei Lum", "given": null, "family": null },
+        { "displayName": "Yi Xu", "given": null, "family": null },
+        { "displayName": "Koen Bertens", "given": null, "family": null },
+        { "displayName": "Rui Kai Miao", "given": null, "family": null },
+        { "displayName": "Cao‐Thang Dinh", "given": null, "family": null },
+        { "displayName": "David A. Sinton", "given": null, "family": null },
+        { "displayName": "Edward Hartley Sargent", "given": null, "family": null }
+      ],
+      "year": 2021,
+      "venue": "Science",
+      "citations": 1464,
+      "abstract": "Carbon dioxide electroreduction (CO2R) is being actively studied as a promising route to convert carbon emissions to valuable chemicals and fuels. However, the fraction of input CO2 that is productively reduced has typically been very low, <2% for multicarbon products; the balance reacts with hydroxide to form carbonate in both alkaline and neutral reactors. Acidic electrolytes would overcome this limitation, but hydrogen evolution has hitherto dominated under those conditions. We report that concentrating potassium cations in the vicinity of electrochemically active sites accelerates CO2 activation to enable efficient CO2R in acid. We achieve CO2R on copper at pH <1 with a single-pass CO2 utilization of 77%, including a conversion efficiency of 50% toward multicarbon products (ethylene, ethanol, and 1-propanol) at a current density of 1.2 amperes per square centimeter and a full-cell voltage of 4.2 volts.",
+      "isOpenAccess": true,
+      "oaUrl": "https://utoronto.scholaris.ca/bitstreams/ff05e791-8dd9-4caf-afd7-a2ed9d3b087e/download",
+      "volume": "372",
+      "issue": "6546",
+      "pages": "1074-1078",
+      "language": "en",
+      "type": "article",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.1126/science.aav3506",
+      "doi": "10.1126/science.aav3506",
+      "title": "What would it take for renewably powered electrosynthesis to displace petrochemical processes?",
+      "authors": [
+        { "displayName": "Phil De Luna", "given": null, "family": null },
+        { "displayName": "Christopher Hahn", "given": null, "family": null },
+        { "displayName": "Drew Christopher Higgins", "given": null, "family": null },
+        { "displayName": "Shaffiq A. Jaffer", "given": null, "family": null },
+        { "displayName": "Thomas Francisco Jaramillo", "given": null, "family": null },
+        { "displayName": "Edward Hartley Sargent", "given": null, "family": null }
+      ],
+      "year": 2019,
+      "venue": "Science",
+      "citations": 3209,
+      "abstract": "BACKGROUND As the world continues to transition toward carbon emissions–free energy technologies, there remains a need to also reduce the carbon emissions of the chemical production industry. Today many of the world’s chemicals are produced from fossil fuel–derived feedstocks. Electrochemical conversion of carbon dioxide (CO 2) into chemical feedstocks offers a way to turn waste emissions into valuable products, closing the carbon loop. When coupled to renewable sources of electricity, these products can be made with a net negative carbon emissions footprint, helping to sequester CO 2 into usable goods. ADVANCES This review presents a technoeconomic and carbon emissions assessment of CO 2 products such as ethylene, ethanol, and carbon monoxide, offering target figures of merit for practical application. The price of electricity is by far the largest cost driver. Electrochemical production costs begin to match those of traditional fossil fuel–derived processes when electricity prices fall below 4 cents per kWh and energy conversion efficiencies reach at least 60%.",
+      "isOpenAccess": true,
+      "oaUrl": "https://utoronto.scholaris.ca/bitstreams/00764980-2741-4f59-af09-5dac1d5a57e2/download",
+      "volume": "364",
+      "issue": "6438",
+      "pages": "eaav3506",
+      "language": "en",
+      "type": "review",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.1021/acs.iecr.7b03514",
+      "doi": "10.1021/acs.iecr.7b03514",
+      "title": "General Techno-Economic Analysis of CO 2 Electrolysis Systems",
+      "authors": [
+        { "displayName": "Matthew Jouny", "given": null, "family": null },
+        { "displayName": "Wesley Luc", "given": null, "family": null },
+        { "displayName": "Feng Jiao", "given": null, "family": null }
+      ],
+      "year": 2018,
+      "venue": "Industrial & Engineering Chemistry Research",
+      "citations": 1805,
+      "abstract": "The electrochemical reduction of carbon dioxide (CO 2 ) has received significant attention in academic research, although the techno-economic prospects of the technology for the large-scale production of chemicals are unclear. In this work, we briefly reviewed the current state-of-the-art CO 2 reduction figures of merit, and performed an economic analysis to calculate the end-of-life net present value (NPV) of a generalized CO 2 electrolyzer system for the production of 100 tons/day of various CO 2 reduction products. Under current techno-economic conditions, carbon monoxide and formic acid were the only economically viable products with NPVs of $13.5 million and $39.4 million, respectively. However, higher-order alcohols, such as ethanol and n -propanol, could be highly promising under future conditions if reasonable electrocatalytic performance benchmarks are achieved (e.g., 300 mA/cm 2 and 0.5 V overpotential at 70% Faradaic efficiency). Herein, we established performance targets such that if these targets are achieved, electrochemical CO 2 reduction for fuels and chemicals production can become a profitable option as part of the growing renewable energy infrastructure.",
+      "isOpenAccess": true,
+      "oaUrl": "https://www.osti.gov/servlets/purl/1712664",
+      "volume": "57",
+      "issue": "6",
+      "pages": "2165-2177",
+      "language": "en",
+      "type": "article",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.1038/s41929-020-0450-0",
+      "doi": "10.1038/s41929-020-0450-0",
+      "title": "Electrocatalytic reduction of CO2 to ethylene and ethanol through hydrogen-assisted C–C coupling over fluorine-modified copper",
+      "authors": [
+        { "displayName": "Wenchao Ma", "given": null, "family": null },
+        { "displayName": "Shunji Xie", "given": null, "family": null },
+        { "displayName": "Tongtong Liu", "given": null, "family": null },
+        { "displayName": "Qiyuan Fan", "given": null, "family": null },
+        { "displayName": "Jinyu Ye", "given": null, "family": null },
+        { "displayName": "Fanfei Sun", "given": null, "family": null },
+        { "displayName": "Zheng Rong Jiang", "given": null, "family": null },
+        { "displayName": "Qinghong Zhang", "given": null, "family": null },
+        { "displayName": "Jun Cheng", "given": null, "family": null },
+        { "displayName": "Ye Wang", "given": null, "family": null }
+      ],
+      "year": 2020,
+      "venue": "Nature Catalysis",
+      "citations": 1594,
+      "abstract": "",
+      "isOpenAccess": false,
+      "oaUrl": null,
+      "volume": "3",
+      "issue": "6",
+      "pages": "478-487",
+      "language": "en",
+      "type": "article",
+      "sources": ["openalex"]
+    },
+    {
+      "id": "doi:10.18686/cncest.v2i2.178",
+      "doi": "10.18686/cncest.v2i2.178",
+      "title": "碳和二氧化硅包裹的无定形CuO混合材料的电化学还原CO到液态C2+的高法拉第效率",
+      "authors": [
+        { "displayName": "杨月霞", "given": null, "family": null },
+        { "displayName": "何珍红", "given": null, "family": null },
+        { "displayName": "曹会会", "given": null, "family": null },
+        { "displayName": "孙永昌", "given": null, "family": null },
+        { "displayName": "田玥", "given": null, "family": null },
+        { "displayName": "刘佳洁", "given": null, "family": null },
+        { "displayName": "王伟涛", "given": null, "family": null },
+        { "displayName": "王欢", "given": null, "family": null },
+        { "displayName": "杨阳", "given": null, "family": null },
+        { "displayName": "刘昭铁", "given": null, "family": null }
+      ],
+      "year": 2024,
+      "venue": "清洁能源科学与技术",
+      "citations": 1,
+      "abstract": "一氧化碳（CO）是公认的二氧化碳（CO2）电解还原为C2+产品的关键中间体之一，这也是近期的研究热点。开发一种能实现C-C偶联的高效催化剂对于生产C2+产物非常重要。在本研究中，我们提出了一种简易的方法，即通过静电组装耦合硅阳离子和铜盐，并结合水热法构建碳硅包铜非晶杂化材料，即CuO@C-SiO2-X（X表示催化剂制备温度），作为CO主要还原为液态C2+产物的高效电催化剂。CuO@C-SiO2-X催化剂表现出优异的电催化活性和选择性，尤其是对C2+液体产物的选择性，其法拉第效率（FE）最高达81.5%。此外，催化剂还具有良好的稳定性。碳的存在增强了电子传导性，SiO2可以阻止无定形的CuO聚集成晶体结构。本研究不仅为CO电催化还原为液态C2+化学品提供了一种高效催化剂，还为在CO还原过程中构建对C2+产物具有高选择性的铜基催化剂提供了一种方案。",
+      "isOpenAccess": true,
+      "oaUrl": "https://cae.usp-pl.com/index.php/cncest/article/download/178/245",
+      "volume": "2",
+      "issue": "2",
+      "pages": "178",
+      "language": "zh",
+      "type": "article",
+      "sources": ["openalex"]
+    }
+  ],
+  "summaries": {
+    "zh": {
+      "doi:10.1021/acs.chemrev.8b00705": {
+        "question": "【示例数据】综述水溶液体系中铜电极电催化还原 CO2 生成烃类和醇类的反应机理与调控因素。",
+        "method": "系统梳理实验表征手段与理论计算方法，分析表面结构、电解质离子、pH、电解池设计及纳米化/双金属策略。",
+        "findings": "铜是目前唯一能高效生成乙烯、乙醇等高价值多碳产物的非均相催化剂；活性与选择性受表面形貌、局域微环境及反应器构型共同制约。",
+        "relevance": "可作为毕业论文绪论与文献综述核心背景文献，用于梳理铜基催化剂的反应网络与改性思路。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      },
+      "doi:10.1126/science.aay4217": {
+        "question": "【示例数据】如何突破液相传质极限，在工业级电流密度（>1 A/cm²）下高效电催化还原 CO2 生成多碳产物。",
+        "method": "构筑催化剂-离聚物本体异质结（CIBH）电极结构，利用亲疏水微相分离耦合气体、离子和电子传输。",
+        "findings": "在 7 M KOH 电解液中，铜电极乙烯偏电流密度达 1.3 A/cm²，阴极能量效率达 45%。",
+        "relevance": "体现化工传质强化与气体扩散电极工程化设计，对讨论反应器与电极结构优化尤为关键。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      },
+      "doi:10.1126/science.abg6582": {
+        "question": "【示例数据】如何解决碱性/中性电解池中 CO2 与 OH⁻ 形成碳酸盐导致单程碳利用率低的问题，同时在强酸中抑制析氢副反应。",
+        "method": "在铜活性位点附近富集 K⁺ 阳离子，调控双电层微环境以促进强酸体系（pH < 1）中的 CO2 活化。",
+        "findings": "实现 77% 单程 CO2 利用率，在 1.2 A/cm² 与 4.2 V 全池电压下多碳产物转化效率达 50%。",
+        "relevance": "适合作为“酸性电解质与碳利用率优化”小节的代表工作，说明工艺路线演进。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      },
+      "doi:10.1126/science.aav3506": {
+        "question": "【示例数据】可再生能源驱动的 CO2 电合成在何种技术和经济条件下能够替代传统石化路线。",
+        "method": "对乙烯、乙醇和 CO 等产物开展技术经济评价（TEA）和碳排放核算，并与石化及生物催化工艺对比。",
+        "findings": "电价是最大成本驱动项；当电价低于 4 美分/kWh 且能量转换效率达到 60% 以上时，电化学路线开始具备成本竞争力。",
+        "relevance": "为化工本科毕设的“工业化前景与经济性评估”章节提供定量性能指标。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      },
+      "doi:10.1021/acs.iecr.7b03514": {
+        "question": "【示例数据】评估日产 100 吨级通用 CO2 电解系统生产不同产物的全生命周期净现值（NPV）与盈利门槛。",
+        "method": "基于文献指标建立通用 CO2 电解槽技术经济模型，核算不同产物的资本与运行成本及敏感性参数。",
+        "findings": "当前条件下 CO 与甲酸净现值为正（分别约 1350 万和 3940 万美元）；乙醇、正丙醇需达到 300 mA/cm²、0.5 V 过电位与 70% 法拉第效率方具盈利潜力。",
+        "relevance": "典型的化工过程系统工程评价文献，可与催化剂实验指标对照设置论文设计目标。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      },
+      "doi:10.1038/s41929-020-0450-0": {
+        "question": "【示例数据】从题名推断，该工作研究氟修饰铜催化剂通过氢辅助 C-C 偶联促进 CO2 电还原制乙烯和乙醇。",
+        "method": "OpenAlex 记录未提供摘要，无法从题录确认具体实验与表征细节。",
+        "findings": "无摘要记录：演示程序不会凭空编造实验数据或法拉第效率。",
+        "relevance": "与课题“铜基催化剂改性及 C-C 偶联调控”高度相关，但写入论文前必须获取并阅读原文。",
+        "noAbstract": true,
+        "caveat": "示例数据 · 该记录无摘要：以下仅基于题录信息，未调用外部 AI，切勿当作全文结论引用。"
+      },
+      "doi:10.18686/cncest.v2i2.178": {
+        "question": "【示例数据】如何构建对液态 C2+ 产物具有高选择性与稳定性的铜基非晶杂化电催化剂（针对关键中间体 CO 的电还原）。",
+        "method": "通过静电组装耦合硅阳离子与铜盐，结合水热法制备碳硅包覆无定形 CuO 杂化材料 CuO@C-SiO2-X。",
+        "findings": "对液态 C2+ 产物的法拉第效率最高达 81.5%，碳层提升导电性，SiO2 抑制无定形 CuO 晶化团聚。",
+        "relevance": "可作为中文文献代表，展示铜基催化剂包覆改性与结构稳定化策略。",
+        "noAbstract": false,
+        "caveat": "示例数据：未调用外部 AI 接口，演示用预设总结，引用前请核对原文。"
+      }
+    },
+    "en": {
+      "doi:10.1021/acs.chemrev.8b00705": {
+        "question": "[Sample Data] Reviews reaction mechanisms and governing parameters for aqueous electrochemical CO2 reduction to hydrocarbons and alcohols on copper.",
+        "method": "Synthesizes experimental probes, theoretical modeling, surface structure, electrolyte/pH effects, cell design, nanostructuring, and bimetallic strategies.",
+        "findings": "Copper remains uniquely capable of producing valuable multicarbon products (ethylene, ethanol), governed by intertwined surface and microenvironment factors.",
+        "relevance": "Foundational review for framing the thesis introduction and reaction network discussion.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      },
+      "doi:10.1126/science.aay4217": {
+        "question": "[Sample Data] How to overcome liquid-phase mass-transport limits to reach industrial current densities (>1 A/cm²) for multicarbon CO2 electrolysis.",
+        "method": "Engineered a catalyst:ionomer bulk heterojunction (CIBH) electrode decoupling gas, ion, and electron transport across micrometer-scale layers.",
+        "findings": "Achieved 1.3 A/cm² ethylene partial current density at 45% cathodic energy efficiency on Cu in 7 M KOH.",
+        "relevance": "Key chemical-engineering reference for mass-transfer intensification and gas diffusion electrode design.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      },
+      "doi:10.1126/science.abg6582": {
+        "question": "[Sample Data] How to eliminate carbonate loss in alkaline/neutral reactors while suppressing hydrogen evolution in strong acid.",
+        "method": "Concentrated K+ cations near active Cu sites to promote CO2 activation at pH < 1.",
+        "findings": "Reached 77% single-pass CO2 utilization and 50% conversion efficiency to C2+ products at 1.2 A/cm² and 4.2 V full-cell voltage.",
+        "relevance": "Directly supports the acidic-electrolyte and carbon-utilization section of a thesis literature review.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      },
+      "doi:10.1126/science.aav3506": {
+        "question": "[Sample Data] Under what technical and economic thresholds can renewable CO2 electrosynthesis compete with petrochemical routes?",
+        "method": "Techno-economic and carbon-emissions assessment comparing electrocatalytic, biocatalytic, and fossil pathways for ethylene, ethanol, and CO.",
+        "findings": "Electricity cost dominates; parity begins below 4 cents/kWh and >=60% energy conversion efficiency.",
+        "relevance": "Provides industrial feasibility benchmarks for the process-economics section of a chemical-engineering thesis.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      },
+      "doi:10.1021/acs.iecr.7b03514": {
+        "question": "[Sample Data] Evaluates end-of-life NPV and performance targets for a generalized 100 ton/day CO2 electrolysis plant.",
+        "method": "Process techno-economic modeling across C1 and C2+ target chemicals.",
+        "findings": "CO and formic acid show positive current NPVs ($13.5M and $39.4M); ethanol and n-propanol become viable near 300 mA/cm², 0.5 V overpotential, and 70% FE.",
+        "relevance": "Classic chemical-engineering TEA paper to anchor design metrics.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      },
+      "doi:10.1038/s41929-020-0450-0": {
+        "question": "[Sample Data] Based on title alone, investigates fluorine-modified copper for hydrogen-assisted C–C coupling toward ethylene and ethanol.",
+        "method": "No abstract returned by OpenAlex; experimental methods cannot be verified from metadata.",
+        "findings": "No abstract available: the app avoids fabricating experimental figures.",
+        "relevance": "Highly relevant to copper surface modification, but requires reading the original article before citing.",
+        "noAbstract": true,
+        "caveat": "Sample Data · No abstract available: metadata-only placeholder (no external AI call). Do not cite as full-text findings."
+      },
+      "doi:10.18686/cncest.v2i2.178": {
+        "question": "[Sample Data] Designing amorphous CuO@C-SiO2-X hybrid catalysts for selective electrochemical CO reduction to liquid C2+ products.",
+        "method": "Electrostatic assembly of silicon cations and copper salts followed by hydrothermal synthesis.",
+        "findings": "Achieved up to 81.5% Faradaic efficiency toward liquid C2+ products with enhanced conductivity from carbon and anti-aggregation stabilization from SiO2.",
+        "relevance": "Chinese-language journal example illustrating oxide encapsulation and structural stabilization.",
+        "noAbstract": false,
+        "caveat": "Sample Data: bundled offline demo summary (no external AI call). Verify against the original paper."
+      }
+    }
+  },
+  "outline": {
+    "zh": {
+      "title": "【示例数据】铜基催化剂电催化还原 CO2 制多碳产物文献综述提纲",
+      "sections": [
+        {
+          "heading": "1. 研究背景与铜基催化反应网络",
+          "bullets": [
+            "铜是目前唯一能以较高选择性将 CO2 电催化还原为乙烯、乙醇等高附加值多碳（C2+）产物的非均相金属催化剂，其活性和选择性受表面晶面、纳米结构、电解质离子及电解池构型多重影响 [1]。",
+            "通过表面掺杂/改性（如氟修饰铜）以及碳硅包覆抑制活性相团聚，可强化 C-C 偶联路径并提升液态/气态 C2+ 选择性 [6][7]。"
+          ]
+        },
+        {
+          "heading": "2. 传质强化与酸性体系的工程突破",
+          "bullets": [
+            "传统液相电解池受 CO2 溶解度与扩散传质限制，采用催化剂-离聚物本体异质结（CIBH）气体扩散电极可将乙烯偏电流密度推升至 1.3 A/cm² [2]。",
+            "针对碱性/中性体系碳酸盐损失导致的低碳利用率瓶颈，在强酸（pH < 1）中富集 K⁺ 微环境可实现 77% 单程碳利用率与 50% 多碳转化效率 [3]。"
+          ]
+        },
+        {
+          "heading": "3. 化工技术经济分析与规模化挑战",
+          "bullets": [
+            "系统级技术经济评价表明，电价与能量转换效率是决定电化学路线能否替代传统石化工艺的关键，电价低于 4 美分/kWh 且能效 ≥ 60% 是重要门槛 [4]。",
+            "面向日产 100 吨级装置，乙醇和正丙醇等高阶醇需同时满足 300 mA/cm²、0.5 V 过电位与 70% 法拉第效率等综合性能指标，为后续催化剂与反应器协同设计指明方向 [5]。"
+          ]
+        }
+      ],
+      "invalidNumbers": [],
+      "unknownDois": [],
+      "usedFallbackText": false
+    },
+    "en": {
+      "title": "[Sample Data] Literature Review Outline: Copper-Based Electrocatalytic CO2 Reduction to C2+ Products",
+      "sections": [
+        {
+          "heading": "1. Fundamentals and Copper Catalyst Design",
+          "bullets": [
+            "Copper is uniquely able to electroreduce CO2 into multicarbon hydrocarbons and alcohols, with selectivity governed by surface structure, morphology, electrolyte ions, pH, and reactor geometry [1].",
+            "Surface modification (e.g., fluorine-modified Cu) and amorphous CuO@C-SiO2 encapsulation strategies tune C-C coupling pathways and stabilize active phases [6][7]."
+          ]
+        },
+        {
+          "heading": "2. Mass-Transport Engineering and Acidic Electrolysis",
+          "bullets": [
+            "Catalyst:ionomer bulk heterojunction (CIBH) electrodes decouple gas, ion, and electron transport to achieve 1.3 A/cm² ethylene partial current density [2].",
+            "Concentrating K+ cations near copper active sites enables strong-acid (pH < 1) CO2 electrolysis with 77% single-pass carbon utilization and 50% C2+ conversion efficiency [3]."
+          ]
+        },
+        {
+          "heading": "3. Techno-Economic Benchmarks and Scale-Up Outlook",
+          "bullets": [
+            "Renewable electrosynthesis approaches petrochemical parity when electricity drops below 4 cents/kWh and energy efficiency reaches at least 60% [4].",
+            "Plant-scale (100 ton/day) TEA shows CO and formic acid are already NPV-positive, while ethanol and n-propanol require >=300 mA/cm², <=0.5 V overpotential, and >=70% FE [5]."
+          ]
+        }
+      ],
+      "invalidNumbers": [],
+      "unknownDois": [],
+      "usedFallbackText": false
+    }
+  }
+}
