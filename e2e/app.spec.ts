@@ -156,7 +156,7 @@ test('pipeline and results views create a project and support zh/en switching', 
   await page.getByTestId('lang-toggle').click();
   await expect(page.getByRole('heading', { level: 2, name: 'My Results' })).toBeVisible();
   await page.getByTestId('nav-pipeline').click();
-  await expect(page.getByRole('heading', { level: 2, name: 'One-Click Review' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Thesis AI Workflow' })).toBeVisible();
 });
 
 test('adds and removes a paper in the reading list', async ({ page }) => {
@@ -319,26 +319,79 @@ test('supports post-search sort/filter, citation count label (no fake IF), and S
   await expect(page.getByTestId('paper-card')).toHaveCount(7);
 });
 
-test('exposes human-in-the-loop controls, steering box, and dirty-edit protection in pipeline', async ({ page }) => {
+test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-edit controls, honest review, and dual exports', async ({ page }) => {
   await page.goto('');
   await page.getByTestId('pipeline-topic-input').fill('CO2 电催化还原 铜基催化剂');
   await page.getByTestId('pipeline-prepare-btn').click();
 
-  await expect(page.getByTestId('pipeline-human-help')).toContainText('你始终可以编辑、暂停或重跑任一步');
+  await expect(page.getByTestId('pipeline-human-help')).toContainText('你始终可以编辑、跳过、暂停或重跑任一步');
   await expect(page.getByTestId('pipeline-steering-input')).toBeVisible();
   await page.getByTestId('pipeline-steering-input').fill('重点比较法拉第效率与电极稳定性');
 
-  // Edit queries BEFORE search -> marks stage 0 as manually overridden & protected.
+  // Verify all 6 stages appear in the visible pipeline stepper
+  await expect(page.getByTestId('workflow-step-ingest')).toBeVisible();
+  await expect(page.getByTestId('workflow-step-search')).toBeVisible();
+  await expect(page.getByTestId('workflow-step-typeset')).toBeVisible();
+  await expect(page.getByTestId('workflow-step-visuals')).toBeVisible();
+  await expect(page.getByTestId('workflow-step-quality')).toBeVisible();
+  await expect(page.getByTestId('workflow-step-export')).toBeVisible();
+
+  // Stage 1: Skip button works cleanly
+  await expect(page.getByTestId('stage-skip-btn-0')).toBeVisible();
+  await page.getByTestId('stage-skip-btn-0').click();
+  await expect(page.getByTestId('workflow-step-ingest')).toHaveAttribute('data-status', 'skipped');
+
+  // Stage 2: Search shows [AI推荐] card, source priority reorder, official Scholar/CNKI deep links, and dirty-edit protection
+  await expect(page.getByTestId('search-ai-recommendation')).toContainText('[AI推荐]');
+  await page.getByTestId('accept-ai-recommendation-btn').click();
+  await expect(page.getByTestId('search-ai-recommendation')).toContainText('已采纳推荐顺序');
+
+  const scholarHref = await page.getByTestId('workflow-open-scholar').getAttribute('href');
+  const cnkiHref = await page.getByTestId('workflow-open-cnki').getAttribute('href');
+  expect(scholarHref).toContain('https://scholar.google.com/scholar?q=');
+  expect(cnkiHref).toContain('https://kns.cnki.net/');
+
   const queryBox = page.getByTestId('pipeline-queries-textarea');
   await expect(queryBox).toBeVisible();
   await queryBox.fill('copper electrocatalytic CO2 reduction\n铜基催化剂 电催化 CO2');
-  await expect(page.getByTestId('stage-override-badge-0')).toContainText('已手动修改');
+  await expect(page.getByTestId('stage-override-badge-1')).toContainText('已手动修改');
 
-  // Clicking rerun on an overridden stage asks how to handle dirty edits instead of silently overwriting.
-  await expect(page.getByTestId('stage-edit-btn-0')).toBeVisible();
-  await expect(page.getByTestId('stage-approve-btn-0')).toBeVisible();
-  await page.getByTestId('stage-rerun-btn-0').click();
-  await expect(page.getByTestId('stage-confirm-rerun-0')).toBeVisible();
-  await expect(page.getByTestId('stage-confirm-rerun-0')).toContainText('保留手动项并补跑');
-  await expect(page.getByTestId('stage-confirm-rerun-0')).toContainText('确认覆盖重跑');
+  await expect(page.getByTestId('stage-edit-btn-1')).toBeVisible();
+  await expect(page.getByTestId('stage-approve-btn-1')).toBeVisible();
+  await page.getByTestId('stage-rerun-btn-1').click();
+  await expect(page.getByTestId('stage-confirm-rerun-1')).toBeVisible();
+  await expect(page.getByTestId('stage-confirm-rerun-1')).toContainText('保留手动项并补跑');
+  await expect(page.getByTestId('stage-confirm-rerun-1')).toContainText('确认覆盖重跑');
+
+  // Stage 4: Visuals & PPT (.pptx download button)
+  await page.getByTestId('workflow-step-visuals').click();
+  await expect(page.getByTestId('download-pptx-btn')).toBeVisible();
+  await page.getByTestId('add-slide-btn').click();
+  await expect(page.getByTestId('slide-card-0')).toBeVisible();
+
+  // Stage 5: Honest quality review banner explicitly states NOT 降AI / plagiarism evasion
+  await page.getByTestId('workflow-step-quality').click();
+  const ethicalBanner = page.getByTestId('quality-ethical-banner');
+  await expect(ethicalBanner).toBeVisible();
+  await expect(ethicalBanner).toContainText('诚实学术质量审校');
+  await expect(ethicalBanner).toContainText('不提供任何「降AI');
+
+  // Stage 6: Dual export packages (正式版 + AI 协作版) and JSON handoff download
+  await page.getByTestId('workflow-step-export').click();
+  await expect(page.getByTestId('export-formal-card')).toBeVisible();
+  await expect(page.getByTestId('export-collab-card')).toBeVisible();
+
+  const jsonDownloadPromise = page.waitForEvent('download');
+  await page.getByTestId('export-collab-json-btn').click();
+  const jsonDownload = await jsonDownloadPromise;
+  expect(jsonDownload.suggestedFilename()).toBe('ai-handoff.json');
+  const jsonPath = await jsonDownload.path();
+  const handoffObj = JSON.parse(await readFile(jsonPath!, 'utf8')) as {
+    purpose: string;
+    ethicalBoundary: { noDetectorOrPlagiarismEvasion: boolean };
+    continuationPrompt: string;
+  };
+  expect(handoffObj.purpose).toBe('transparent-ai-collaboration-handoff');
+  expect(handoffObj.ethicalBoundary.noDetectorOrPlagiarismEvasion).toBe(true);
+  expect(handoffObj.continuationPrompt).toContain('严禁编造');
 });

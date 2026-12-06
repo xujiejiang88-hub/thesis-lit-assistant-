@@ -1,10 +1,15 @@
 export interface PromptSettings {
-  /** Global academic system prompt applied across literature review AI tasks. */
+  /** Global academic system prompt applied across thesis workflow AI tasks. */
   systemPrompt: string;
-  /** Default literature-review user guidance (structure, tone, focus). */
+  /** Default thesis-workflow user guidance (structure, tone, focus). */
   userPrompt: string;
   /** Per-stage custom instructions (editable & persisted). */
   stages: {
+    ingest: string;
+    search: string;
+    typeset: string;
+    visuals: string;
+    quality: string;
     keywords: string;
     screening: string;
     summary: string;
@@ -17,10 +22,20 @@ export type StagePromptKey = keyof PromptSettings['stages'];
 
 export const DEFAULT_PROMPTS: PromptSettings = {
   systemPrompt:
-    '你是严谨的中文毕业论文文献综述助手。所有观点与数据必须严格限定在用户提供的真实题录、摘要与合法开放获取原文中，严禁编造论文、作者、年份、DOI、实验数据或未提及的结论。表达保持客观、凝练、学术化。',
+    '你是严谨的中文毕业论文全流程协作助手。所有论断、数据、表格与引用必须严格限定在用户上传的原始资料、实验数据与真实开放题录/摘要中；严禁编造论文、作者、年份、DOI 或实验数值。坚决拒绝「降AI / 绕过检测器」或「规避查重系统」等违规改写，只提供诚实、透明的学术质量改进建议。',
   userPrompt:
-    '请围绕研究课题组织文献综述：先交代背景与核心问题，再按方法或技术路线分节归纳研究进展，重点比较不同研究的共识、分歧与适用条件，最后总结现有研究不足并自然引出本课题的切入点。写作保持段落连贯，避免逐篇流水账罗列。',
+    '请按中文毕业论文规范推进六阶段工作流（材料校正 → 多源文献检索 → 排版与 GB/T 7714 引文校订 → 图表与答辩 PPT → 诚实质量审校 → 正式版与 AI 协作版导出）：结构清晰、论述连贯，所有文献依据严格对应真实 [n] 编号，缺少依据处诚实标注「无文献支撑」。',
   stages: {
+    ingest:
+      '整理并规范化用户上传的论文草稿、笔记、CSV/XLSX 数据表、图片说明与已导入题录，列出关键发现与明确的数据缺口（如缺少单位、样本量或对照条件），绝不补写或编造任何未出现的数据或文献。',
+    search:
+      '结合课题与已整理材料，给出最合适的开放文献源组合与优先级建议（OpenAlex、Crossref、已导入知网/RIS 题录、可选 Semantic Scholar）及中英文检索式；知网与谷歌学术仅通过官方检索页深链由用户手动导出，严禁抓取。',
+    typeset:
+      '按中文毕业论文结构（题目、中文摘要、关键词、引言、文献综述、材料与方法、结果与讨论、结论与展望）排版并校订术语与逻辑衔接；每条文献引用均严格对应真实编号 [n]，不生成虚假参考文献表，由程序按 GB/T 7714-2015 自动生成。',
+    visuals:
+      '仅基于用户已上传的表格数据、图片与论文正文，提炼规范三线表、可绘制的数据图建议与答辩 PPT 提纲（每页控制在 3–5 条要点并附演讲备注）；严禁臆造数据点或虚构实验图表。',
+    quality:
+      '执行诚实学术质量审校：逐项指出缺少真实文献支撑的论断、文内过度重复或高度相似段落、缺漏/越界引用与论述逻辑漏洞，指导作者在保留原意与真实引用的前提下自行改写；严禁提供规避查重或绕过 AI 检测的改写指令。',
     keywords:
       '根据课题提炼准确、覆盖面均衡的中英文核心检索词与布尔检索式，兼顾专业术语、同义词与上位/下位概念，避免堆砌无关词汇。',
     screening:
@@ -89,7 +104,7 @@ export function composeStageInstruction(options: {
   if (systemText) parts.push(`【系统写作要求】${systemText.slice(0, 1200)}`);
   if (options.includeUserPrompt) {
     const userText = active.userPrompt.trim();
-    if (userText) parts.push(`【综述总体要求】${userText.slice(0, 1200)}`);
+    if (userText) parts.push(`【工作流总体要求】${userText.slice(0, 1200)}`);
   }
   const stageText = active.stages[options.stage]?.trim();
   if (stageText) parts.push(`【本阶段要求】${stageText.slice(0, 1000)}`);

@@ -1,6 +1,7 @@
 import type { DeepNote, KeywordSuggestion, Paper, PaperSummary } from '../types';
 import type { CitationCheck } from './citations';
 import type { ResultsDraft, ResultMaterial } from './resultsModel';
+import { createDefaultWorkflow, type ThesisWorkflowState } from './workflowModel';
 
 export const STAGES = ['检索词', '多库检索', '相关性筛选', '结构化总结', '综述与引文核验', '开放获取', '导出准备'] as const;
 export const SELECT_LIMIT = 20;
@@ -55,6 +56,7 @@ export interface Project {
   materials: ResultMaterial[];
   results: ResultsDraft | null;
   resultPapers: Paper[];
+  workflow?: ThesisWorkflowState;
 }
 
 export function newProject(topic: string, mode: Project['mode'], options: Pick<Project, 'includeImports' | 'useS2' | 'imports'>): Project {
@@ -65,6 +67,7 @@ export function newProject(topic: string, mode: Project['mode'], options: Pick<P
     papers: [], excluded: [], searchedQueries: [], searchWarnings: [],
     screening: [], summaries: {}, deepNotes: {}, sectionNotes: {}, review: null, oa: {},
     materials: [], results: null, resultPapers: [],
+    workflow: createDefaultWorkflow(topic, options.useS2, options.includeImports, options.imports.length > 0),
   };
 }
 

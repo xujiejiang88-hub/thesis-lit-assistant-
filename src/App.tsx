@@ -8,13 +8,13 @@ import { Mark } from './components/Mark';
 import { OutlinePanel } from './components/OutlinePanel';
 import { PaperCard } from './components/PaperCard';
 import { PdfPreviewDialog } from './components/PdfPreviewDialog';
-import { PipelineView } from './components/PipelineView';
 import { ReadingListView } from './components/ReadingListView';
 import { ReferenceImports } from './components/ReferenceImports';
 import { ResultsView } from './components/ResultsView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SummaryDialog } from './components/SummaryDialog';
 import { ThemeToggle } from './components/ThemeToggle';
+import { ThesisWorkflowView } from './components/ThesisWorkflowView';
 import { getDemoBundle, getDemoSummary } from './demo';
 import { useBridgeHealth } from './hooks/useBridgeHealth';
 import { useProjects } from './hooks/useProjects';
@@ -592,7 +592,7 @@ export default function App() {
           />
         ) : null}
         {view === 'pipeline' ? (
-          <PipelineView
+          <ThesisWorkflowView
             workspace={projects}
             config={effectiveConfig}
             bridgeEngine={bridge.engine}

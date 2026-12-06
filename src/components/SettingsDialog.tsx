@@ -24,6 +24,11 @@ const BRIDGE_PRESETS: readonly { id: string; labelKey: MessageKey; command: stri
 ];
 
 const STAGE_PROMPT_FIELDS: readonly [StagePromptKey, MessageKey][] = [
+  ['ingest', 'settingsStagePromptIngest'],
+  ['search', 'settingsStagePromptSearch'],
+  ['typeset', 'settingsStagePromptTypeset'],
+  ['visuals', 'settingsStagePromptVisuals'],
+  ['quality', 'settingsStagePromptQuality'],
   ['keywords', 'settingsStagePromptKeywords'],
   ['screening', 'settingsStagePromptScreening'],
   ['summary', 'settingsStagePromptSummary'],
