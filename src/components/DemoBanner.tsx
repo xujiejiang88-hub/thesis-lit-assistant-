@@ -3,9 +3,10 @@ import { Button } from './Button';
 
 interface DemoBannerProps {
   onExit: () => void;
+  onOpenSettings: () => void;
 }
 
-export function DemoBanner({ onExit }: DemoBannerProps) {
+export function DemoBanner({ onExit, onOpenSettings }: DemoBannerProps) {
   const { t } = useI18n();
 
   return (
@@ -19,7 +20,10 @@ export function DemoBanner({ onExit }: DemoBannerProps) {
         <p className="help">{t('demoBannerHint')}</p>
       </div>
       <div className="demo-banner-actions">
-        <Button onClick={onExit}>{t('btnExitDemo')}</Button>
+        <Button onClick={onOpenSettings}>{t('demoBtnConfigureLocal')}</Button>
+        <Button variant="primary" onClick={onExit} data-testid="exit-demo-btn">
+          {t('btnExitDemo')}
+        </Button>
       </div>
     </aside>
   );

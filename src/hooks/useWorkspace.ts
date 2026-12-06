@@ -1,5 +1,5 @@
 import { mergePapers } from '../lib/search';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   exportReadingList,
   loadReadingList,
@@ -8,6 +8,7 @@ import {
   type ParsedReadingList,
   type ReadingItem,
 } from '../lib/readingList';
+import type { LlmConfig } from '../lib/providers';
 import { credentialScope, loadCredentials, loadSettings, saveSettings, type Settings } from '../lib/settings';
 import type { Paper, PaperSummary } from '../types';
 
@@ -18,7 +19,20 @@ export function useSettings() {
   const scope = credentialScope(settings);
   const stored = credentials?.[provider];
   const apiKey = stored && stored.scope === scope && typeof stored.key === 'string' ? stored.key : '';
-  const config = { ...settings.backends[provider], provider, apiKey };
+  const config: LlmConfig = useMemo(
+    () => ({ ...settings.backends[provider], provider, apiKey }),
+    [settings.backends, provider, apiKey],
+  );
+
+  const bridgeScope = credentialScope(settings, 'bridge');
+  const bridgeStored = credentials?.bridge;
+  const bridgeKey = bridgeStored && bridgeStored.scope === bridgeScope && typeof bridgeStored.key === 'string'
+    ? bridgeStored.key
+    : '';
+  const bridgeConfig: LlmConfig = useMemo(
+    () => ({ ...settings.backends.bridge, provider: 'bridge', apiKey: bridgeKey }),
+    [settings.backends.bridge, bridgeKey],
+  );
 
   useEffect(() => {
     saveSettings(settings, credentials);
@@ -27,7 +41,7 @@ export function useSettings() {
   const updateSettings = (patch: Partial<Settings>) => setSettings((prev) => ({ ...prev, ...patch }));
   const setApiKey = (key: string) => setCredentials((prev) => ({ ...prev, [provider]: { scope, key } }));
 
-  return { settings, updateSettings, apiKey, config, setApiKey };
+  return { settings, updateSettings, apiKey, config, bridgeConfig, setApiKey };
 }
 
 export function useReadingList() {

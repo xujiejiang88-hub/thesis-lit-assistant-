@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { en } from './en';
 import { zh, type MessageKey, type Messages } from './zh';
 
+export type { MessageKey, Messages };
 export type Locale = 'zh' | 'en';
 
 export const LANG_STORAGE_KEY = 'tla.lang.v1';

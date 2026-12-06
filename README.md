@@ -1,8 +1,8 @@
 # 毕设文献助手 · Thesis Literature Assistant
 
-**用你电脑里已经装好的 AI 写毕业论文文献综述** —— 支持 Codex、Antigravity、Grok 本地桥接，本机 CLI 已登录时无需额外云端密钥（也支持 Grok / DeepSeek / Kimi / OpenAI 兼容 API Key 作为备选）。纯前端静态应用（可安装 PWA），零密钥即可体验真实 OpenAlex 论文检索、防编造引用校验综述提纲与 GB/T 7714 / BibTeX 导出。
+**用你电脑里已经装好的 AI** —— 优先通过本地桥接调用你电脑里已登录的 **Codex / Antigravity / Grok CLI**，无需额外云端 API 密钥（也支持 Grok / DeepSeek / Kimi / OpenAI 兼容 API Key 作为备选）。纯前端静态 PWA，内置一键综述流水线、成果与文献证据匹配、多格式题录导入（RIS / EndNote / NoteExpress / RefWorks / DOI 列表）、零密钥真实论文演示，以及 Word / Markdown / GB/T 7714 / BibTeX / RIS / ZIP 导出。
 
-**Use the AI already installed on your computer for thesis literature reviews** — works with Codex, Antigravity, and Grok via local bridge without an extra cloud API key when your local CLI is signed in (cloud API keys remain an optional fallback). Static installable PWA with key-free real-paper demo mode, citation-checked outlines, and GB/T 7714 / BibTeX export.
+**Use the AI already installed on your computer** — local-first thesis literature workflow powered by your signed-in **Codex, Antigravity, or Grok CLI** via local bridge with no extra cloud API key required (cloud API keys remain an optional fallback). Static installable PWA featuring a one-click review pipeline, results-to-evidence matching, reference imports, key-free real-paper demo mode, and DOCX / Markdown / GB/T 7714 / BibTeX / RIS / ZIP export.
 
 - **在线演示 / Live Demo**：https://xujiejiang88-hub.github.io/thesis-lit-assistant-/
 - **零密钥体验**：打开页面后直接点击 **「体验演示（无需密钥）」**，即可使用 7 篇真实 OpenAlex 化工论文（CO2 电催化还原铜基催化剂）体验完整流程，全程不发起任何外部 AI 请求。
@@ -45,19 +45,18 @@
 
 ### 核心特性
 
-1. **用你电脑里已经装好的 AI（本地桥接优先）**
-   - 配合本机已登录的 **Codex / Antigravity / Grok CLI** 与本地桥接服务，无需再单独申请或充值云端 API 密钥；云端 API Key（Grok、DeepSeek、Kimi 等 OpenAI 兼容接口）作为备选方案。
-2. **零密钥演示模式（内置真实 OpenAlex 论文）**
+1. **用你电脑里已经装好的 AI（本地桥接优先 + `/health` 实时状态）**
+   - 首页直接展示本地桥接实时连接状态（`已连接` / `未连接`，调用桥接 `/health` 接口），设置面板将本地桥接置于首位推荐。配合本机已登录的 **Codex / Antigravity / Grok CLI** 与本地桥接服务，无需额外申请或充值云端 API 密钥；云端 API Key（Grok、DeepSeek、Kimi 等 OpenAI 兼容接口）作为备选方案。
+2. **一键综述流水线与「我的成果」文献证据匹配**
+   - 输入课题即可按阶段自动运行或逐步暂停：中英文检索词扩展 → 多库检索 → 相关性筛选排序 → 结构化总结 → 引文核验综述 → Unpaywall 开放获取 PDF → 一键导出（Markdown / Word `.docx` / GB/T 7714 / BibTeX / RIS / ZIP）。
+   - 支持上传实验数据表（CSV / XLSX）、文稿（DOCX / MD / TXT）或图表，在「我的成果」中整理关键发现并为每条讨论论断匹配经过摘要原文核对的文献证据。详见 [一键综述与我的成果指南 `docs/pipeline.md`](docs/pipeline.md)。
+3. **零密钥演示模式（内置真实 OpenAlex 论文）**
    - 点击「体验演示（无需密钥）」即可载入「CO2 电催化还原 铜基催化剂」主题的 **7 篇真实 OpenAlex 论文**（含 *Chemical Reviews*、*Science*、*I&ECR*、*Nature Catalysis* 与中文期刊《清洁能源科学与技术》的真实 DOI 与摘要），以及明确标有「示例数据」的检索词、单篇总结与综述提纲。演示模式下不发送任何外部 AI 网络请求。
-3. **多源开放学术检索与去重**
-   - 默认检索 **OpenAlex**（主）与 **Crossref**（辅），可选 **Semantic Scholar**。支持年份区间、最少被引、仅开放获取（OA）筛选，按相关度/被引/年份排序，按 DOI 合并去重，并在浏览器中自动还原 OpenAlex 的 `abstract_inverted_index` 摘要。
-4. **防编造引用的单篇总结与综述提纲**
-   - 单篇总结仅基于返回的题录和摘要生成；无摘要时明确提示，不凭空编造实验结论。
-   - 文献综述提纲仅允许引用当前选中的真实文献，客户端会自动剔除对不上编号的 `[n]`、标记越界 DOI，并用真实题录重新生成文末参考文献表。
-5. **本地阅读清单与标准格式导出**
-   - 保存到浏览器 `localStorage`，支持笔记、标签、JSON 导入/导出，一键复制或下载 **GB/T 7714-2015**（`.txt`）与 **BibTeX**（`.bib`）。
-6. **浅色（Sand）/ 深色主题、中英双语、可安装 PWA**
-   - 默认跟随系统明暗主题并支持顶部一键切换；支持简体中文（默认）与英文界面切换并自动更新 `<html lang>`；支持作为桌面/手机 PWA 安装并缓存应用外壳离线启动（学术库与 AI 接口始终 `NetworkOnly`）。
+4. **多源开放学术检索、题录导入与防编造引文核验**
+   - 默认检索 **OpenAlex**（主）与 **Crossref**（辅），可选 **Semantic Scholar**，按 DOI 合并去重并还原 OpenAlex 摘要；支持导入 RIS / EndNote / NoteExpress / RefWorks 题录与批量 DOI 解析。
+   - 单篇总结与综述仅基于真实题录和摘要，自动剥离无法对应到已选文献的 `[n]` 编号并标记越界 DOI。
+5. **浅色（Sand）/ 深色 / 跟随系统三态切换、中英双语、可安装 PWA**
+   - 顶部提供 **浅色 / 深色 / 系统** 三态切换与 **中文 / EN** 双语切换并自动持久化；支持作为桌面/手机 PWA 安装并缓存应用外壳离线启动（学术库与 AI 接口始终 `NetworkOnly`）。
 
 ### 快速开始
 
@@ -165,12 +164,11 @@ A：可以。安装为 PWA 或访问过一次后，Service Worker 会缓存前�
 
 ### Key Features
 
-1. **Local-AI First (Codex / Antigravity / Grok local bridge)**: Run AI keyword expansion, per-paper summaries, and outlines through local CLIs you are already signed into, with optional cloud API keys (Grok / DeepSeek / Kimi / OpenAI-compatible) as a fallback.
-2. **Key-Free Demo Mode**: Bundled snapshot of 7 real OpenAlex papers (real DOIs, authors, venues, citation counts, and abstracts) plus clearly labeled *"Sample Data"* keywords, summaries, and outline. Makes zero external AI network requests.
-3. **Real Open Literature Search**: Queries OpenAlex (primary), Crossref (secondary), and optional Semantic Scholar; filters by year, minimum citations, and open access; merges and deduplicates by DOI; reconstructs OpenAlex inverted-index abstracts in the browser.
-4. **Citation-Checked Outlines & Honest Summaries**: Summaries rely strictly on returned metadata/abstracts and flag missing abstracts. Outlines strip fabricated `[n]` indices and flag unknown DOIs; the numbered bibliography is always rendered from real search records.
-5. **Local Reading List & Reference Export**: Stored in `localStorage` with notes, tags, JSON import/export, and one-click GB/T 7714-2015 (`.txt`) and BibTeX (`.bib`) copy/download.
-6. **Bilingual UI, Light (Sand) / Dark Themes & Offline-Shell PWA**: Persisted `zh` / `en` switch updating `<html lang>`, automatic system theme + manual toggle, and Workbox app-shell caching with `NetworkOnly` policy for all external APIs.
+1. **Local-AI First (Codex / Antigravity / Grok local bridge + `/health` status chip)**: Landing hero displays live bridge connection status (`Connected` / `Disconnected`) via `/health`, and Settings highlights the local bridge first so you can reuse your signed-in local CLI without an extra cloud API key (cloud API keys remain an optional fallback).
+2. **One-Click Review Pipeline & My Results Evidence Matcher**: Run automatic or stage-by-stage bilingual search, screening, summaries, citation-verified review synthesis, Unpaywall OA lookups, and DOCX / Markdown / GB/T 7714 / BibTeX / RIS / ZIP exports. Upload CSV/XLSX/DOCX/MD/TXT or figures in **My Results** to match discussion claims against verified abstracts (see [`docs/pipeline.md`](docs/pipeline.md)).
+3. **Key-Free Demo Mode**: Bundled snapshot of 7 real OpenAlex papers (real DOIs, authors, venues, citation counts, and abstracts) plus clearly labeled *"Sample Data"* keywords, summaries, and outline. Makes zero external AI network requests.
+4. **Real Open Literature Search & Reference Imports**: Queries OpenAlex (primary), Crossref (secondary), and optional Semantic Scholar; supports RIS, EndNote, NoteExpress, RefWorks, and bulk DOI resolution into your local Reading List and projects.
+5. **Bilingual UI, Light (Sand) / Dark / System Toggle & Offline-Shell PWA**: Persisted `zh` / `en` switch updating `<html lang>`, 3-way Light / Dark / System theme control, and Workbox app-shell caching with `NetworkOnly` policy for all external APIs.
 
 ### Quick Start
 
