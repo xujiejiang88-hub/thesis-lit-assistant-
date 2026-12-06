@@ -22,6 +22,10 @@ The browser frontend calls TypeScript functions in `src/lib/`. The library layer
 | Exports | `projectExport.ts` provides `reviewMarkdown(project)`, `discussionMarkdown(project)`, `markdownDocx(markdown)`, `projectTextFiles(project)`, and `projectZip(project)`. The text bundle contains GB/T 7714, BibTeX, RIS, and reading-list JSON, plus Markdown drafts when available. The ZIP also includes Word versions of available drafts. The reading list uses `formatGbtList(papers)`, `formatBibTeXList(papers)`, `formatRis(papers)`, and `exportReadingList(items)` directly. |
 | Persistence | `projectDb.ts` exposes `listProjects(): Promise<Project[]>` and `putProject(project): Promise<Project>`. IndexedDB writes check the supplied revision in the write transaction and return the new revision and timestamp. `readingList.ts` separately exposes `loadReadingList()` and `saveReadingList(items)` for browser-local reading-list storage. |
 
+`providers.ts` also exposes `backendModel(config)` and `supportsVision(config)`. Use `supportsVision` when deciding whether an image requires a written description. The bridge is text-only, and DeepSeek image input depends on the selected model. Custom endpoints use the configured vision flag. `LlmOutputError` from `llm.ts` identifies incomplete or invalid model output that can be retried independently of transport errors.
+
+`searchPapers(params, signal?, { matchByTitle: false })` lets evidence matching combine records across databases only when their DOI agrees. A discussion citation requires a contiguous quote in the referenced abstract. Claims without verified supporting quotes retain the unsupported label even when a contrasting paper is available.
+
 ## Bridge HTTP API
 
 `bridge/bin.mjs` binds the server to `127.0.0.1` and prints a per-start token. `bridge/server.mjs` exports `createHandler({ token, run, engine, origins, ...limits })`. `bridge/runner.mjs` exports `createRunner(engine, command, customArgs?, reportError?)`, which returns a runner that accepts a prompt and an abort signal.

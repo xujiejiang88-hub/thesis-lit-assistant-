@@ -4,6 +4,7 @@ export const DEFAULT_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:4173',
+  'http://127.0.0.1:4173',
   'https://xujiejiang88-hub.github.io',
 ];
 
@@ -15,8 +16,8 @@ class RequestError extends Error {
 }
 
 export function validateOrigin(value) {
-  const url = new URL(value);
-  if (url.origin !== value || !['http:', 'https:'].includes(url.protocol)) {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (!url || url.origin !== value || !['http:', 'https:'].includes(url.protocol)) {
     throw new Error('--origin 必须是完整网站来源，不带路径或末尾斜杠。');
   }
   return url.origin;
@@ -33,6 +34,8 @@ async function readBody(req, maxBytes, signal) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
     throw new RequestError(415, '请求必须使用 application/json。');
   }
+  const encoding = req.headers['content-encoding'];
+  if (encoding && encoding.toLowerCase() !== 'identity') throw new RequestError(415, '请求体必须使用未压缩的 JSON。');
   const body = await new Promise((resolve, reject) => {
     const parts = [];
     let size = 0;
@@ -42,16 +45,18 @@ async function readBody(req, maxBytes, signal) {
       signal.removeEventListener('abort', onAbort);
     };
     const onAbort = () => {
+      req.pause();
       cleanup();
       reject(signal.reason);
     };
     const onEnd = () => {
       cleanup();
-      resolve(Buffer.concat(parts).toString('utf8'));
+      resolve(Buffer.concat(parts, size));
     };
     const onData = (chunk) => {
       size += chunk.length;
       if (size > maxBytes) {
+        req.pause();
         cleanup();
         reject(new RequestError(413, '请求内容过大。'));
         return;
@@ -64,7 +69,7 @@ async function readBody(req, maxBytes, signal) {
     req.once('end', onEnd);
   });
   try {
-    return JSON.parse(body);
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
   } catch {
     throw new RequestError(400, 'JSON 请求无法解析。');
   }
@@ -95,6 +100,9 @@ export function createHandler({
   maxConcurrent = 2,
 }) {
   if (!token || typeof run !== 'function') throw new Error('需要令牌和 CLI 执行器。');
+  if (![timeoutMs, maxBytes, maxConcurrent].every((value) => Number.isSafeInteger(value) && value > 0)) {
+    throw new Error('桥接超时、请求大小与并发上限必须是正整数。');
+  }
   const allow = new Set(origins.map(validateOrigin));
   let active = 0;
   return async (req, res) => {
@@ -107,7 +115,10 @@ export function createHandler({
     const fail = (status, message) => reply(status, { error: { message } });
     res.setHeader('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network');
     const host = req.headers.host ?? '';
-    if (!/^(127\.0\.0\.1|localhost)(?::\d+)?$/.test(host)) return fail(403, '拒绝非回环 Host。');
+    if (req.socket.localAddress !== '127.0.0.1' || req.socket.remoteAddress !== '127.0.0.1') {
+      return fail(403, '桥接只接受 127.0.0.1 上的连接。');
+    }
+    if (!/^(127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host)) return fail(403, '拒绝非回环 Host。');
     const origin = req.headers.origin;
     if (origin !== undefined && !allow.has(origin)) return fail(403, '此网站来源不在允许列表中。');
     if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
@@ -136,10 +147,14 @@ export function createHandler({
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([controller.signal, deadline]);
     const disconnect = () => controller.abort();
+    const requestClosed = () => { if (!req.complete) disconnect(); };
     res.once('close', disconnect);
+    req.once('close', requestClosed);
     req.once('error', disconnect);
+    let launched = false;
+    const bodyDeadline = AbortSignal.timeout(15_000);
     try {
-      const payload = await readBody(req, maxBytes, signal);
+      const payload = await readBody(req, maxBytes, AbortSignal.any([signal, bodyDeadline]));
       const prompt = flatten(payload);
       // Keep the request deadline independent of a supplied runner's cancellation behavior.
       let onAbort;
@@ -150,11 +165,14 @@ export function createHandler({
       let content;
       try {
         signal.throwIfAborted();
-        content = await Promise.race([run(prompt, signal), aborted]);
+        launched = true;
+        const job = Promise.resolve().then(() => run(prompt, signal)).finally(() => { active -= 1; });
+        content = await Promise.race([job, aborted]);
       } finally {
         signal.removeEventListener('abort', onAbort);
       }
       if (typeof content !== 'string' || !content.trim()) return fail(502, 'CLI 未返回内容。');
+      if (Buffer.byteLength(content) > 2_000_000) return fail(502, 'CLI 输出过大。');
       return reply(200, {
         object: 'chat.completion', model: engine,
         choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: content.trim() } }],
@@ -162,11 +180,14 @@ export function createHandler({
     } catch (error) {
       if (controller.signal.aborted) return;
       if (deadline.aborted) return fail(504, '本地 CLI 执行超时。');
+      if (!launched && bodyDeadline.aborted) return fail(408, '读取请求超时，请缩减材料后重试。');
       if (error instanceof RequestError) return fail(error.status, error.message);
       return fail(502, `本地 CLI 执行失败（${engine}）。请检查安装、登录状态及启动终端中的提示。`);
     } finally {
       res.off('close', disconnect);
-      active -= 1;
+      req.off('close', requestClosed);
+      // A timed-out request keeps its slot until the runner has exited.
+      if (!launched) active -= 1;
     }
   };
 }

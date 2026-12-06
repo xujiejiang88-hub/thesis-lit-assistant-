@@ -1,5 +1,5 @@
 import type { Paper } from '../types';
-import { clip, objectOf, stringList } from './llmJson';
+import { clip, jsonNumber, objectOf, stringList } from './llmJson';
 import { verifyReview } from './review';
 
 export const UNSUPPORTED = '无文献支撑/unsupported';
@@ -34,23 +34,28 @@ export interface ResultsDraft {
   warnings: string[];
 }
 
-function evidenceText(value: string): string {
-  return value.normalize('NFKC').replace(/\s+/g, ' ').toLowerCase().trim();
+function evidenceQuote(value: unknown, abstract: string): string {
+  if (typeof value !== 'string') return '';
+  const quote = value.replace(/\s+/g, ' ').trim();
+  if (quote.length < 12 || quote.length > 400) return '';
+  const haystack = abstract.replace(/\s+/g, ' ');
+  const index = haystack.toLowerCase().indexOf(quote.toLowerCase());
+  if (index < 0) return '';
+  return haystack.slice(index, index + quote.length);
 }
 
 export function checkMatches(value: unknown, claims: number, papers: readonly Paper[]): Map<number, EvidenceMatch[]> {
   const result = new Map<number, EvidenceMatch[]>();
   for (const row of Array.isArray(value) ? value.map(objectOf) : []) {
-    const n = Number(row.claim);
-    const paperIndex = Number(row.paper);
+    const n = jsonNumber(row.claim);
+    const paperIndex = jsonNumber(row.paper);
     const paper = Number.isInteger(paperIndex) ? papers[paperIndex - 1] : undefined;
     if (!Number.isInteger(n) || n < 1 || n > claims || !paper) continue;
     const relation = row.relation;
     if (relation !== 'supports' && relation !== 'contrasts') continue;
-    const quote = clip(row.quote, 400);
+    const quote = evidenceQuote(row.quote, paper.abstract.slice(0, 1800));
     const reason = clip(row.reason, 300);
-    const normalized = evidenceText(quote);
-    if (normalized.length < 12 || !reason || !evidenceText(paper.abstract.slice(0, 1800)).includes(normalized)) continue;
+    if (!quote || !reason) continue;
     const matches = result.get(n) ?? [];
     if (!matches.some((item) => item.paperId === paper.id)) matches.push({ paperId: paper.id, relation, quote, reason });
     result.set(n, matches);
@@ -78,10 +83,15 @@ export function cleanResultsText(text: string): string {
 }
 
 export function claimCitation(claim: ResultClaim, references: readonly Paper[]) {
-  const allowed = new Map(references.map((paper, index) => [paper.id, index + 1]));
+  const allowed = new Map(references.map((paper, index) => [paper.id, { number: index + 1, abstract: paper.abstract }]));
+  const seen = new Set<string>();
   const matches = claim.matches.flatMap((match) => {
-    const number = allowed.get(match.paperId);
-    return number ? [{ ...match, number }] : [];
+    const record = allowed.get(match.paperId);
+    if (!record || seen.has(match.paperId) || !['supports', 'contrasts'].includes(match.relation)) return [];
+    const quote = evidenceQuote(match.quote, record.abstract);
+    if (!quote) return [];
+    seen.add(match.paperId);
+    return [{ ...match, quote, number: record.number }];
   });
   const cite = (relation: EvidenceMatch['relation']) => matches.filter((match) => match.relation === relation)
     .map((match) => `[${match.number}]`).join('');

@@ -1,4 +1,4 @@
-import { backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
+import { backendModel, backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
 
 const SETTINGS_KEY = 'tla.settings.v1';
 const API_KEY_STORAGE = 'tla.apikey.v1';
@@ -34,7 +34,10 @@ export function loadSettings(): Settings {
       const stored = data.backends?.[provider];
       if (!stored) continue;
       const backend = settings.backends[provider];
-      if (typeof stored.model === 'string') backend.model = stored.model;
+      if (typeof stored.model === 'string') {
+        backend.model = provider === 'deepseek' && stored.model.trim() === 'deepseek-chat'
+          ? backendModel({ provider, model: stored.model }) : stored.model;
+      }
       if (typeof stored.baseUrl === 'string') backend.baseUrl = stored.baseUrl;
       if (typeof stored.vision === 'boolean') backend.vision = stored.vision;
     }

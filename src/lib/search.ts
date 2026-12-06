@@ -83,7 +83,8 @@ async function attempt(source: SourceId, run: () => Promise<Paper[]>): Promise<{
   }
 }
 
-export async function searchPapers(input: SearchParams, signal?: AbortSignal): Promise<SearchReport> {
+export async function searchPapers(input: SearchParams, signal?: AbortSignal, options?: { matchByTitle?: boolean }): Promise<SearchReport> {
+  signal?.throwIfAborted();
   const query = input.query.trim();
   if (!query) throw new Error('检索词为空');
   const enabled = (Object.keys(input.sources) as SourceId[]).filter((source) => input.sources[source]);
@@ -119,6 +120,7 @@ export async function searchPapers(input: SearchParams, signal?: AbortSignal): P
   const merged = dedupePapers(
     outcomes.flatMap((outcome) => outcome.papers),
     mergePapers,
+    options,
   );
   const papers = sortPapers(merged.filter((paper) => passes(paper, params)), params.sort);
   return {

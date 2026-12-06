@@ -19,14 +19,17 @@ export function formatRis(papers: readonly Paper[]): string {
       add('AU', author.family && author.given ? `${author.family}, ${author.given}` : author.displayName);
     }
     add('PY', paper.year);
-    add(type === 'JOUR' ? 'JO' : type === 'THES' || type === 'BOOK' ? 'PB' : 'T2', paper.venue);
+    const venueTag = type === 'JOUR' ? 'JF' : type === 'CHAP' || type === 'CPAPER' ? 'T2' : 'PB';
+    add(venueTag, paper.venue);
     add('VL', paper.volume);
     add('IS', paper.issue);
     const pages = paper.pages?.match(/^([^-–—]+)[-–—]+([^-–—]+)$/);
     add('SP', pages?.[1] ?? paper.pages);
     add('EP', pages?.[2]);
-    add('DO', normalizeDoi(paper.doi));
-    add('UR', paper.recordUrl ?? paper.oaUrl ?? (paper.doi ? `https://doi.org/${encodeURI(paper.doi)}` : null));
+    const doi = normalizeDoi(paper.doi);
+    add('DO', doi);
+    add('UR', paper.recordUrl ?? paper.oaUrl ?? (doi ? `https://doi.org/${doi.split('/').map(encodeURIComponent).join('/')}` : null));
+    add('LA', paper.language);
     add('AB', paper.abstract);
     return [...lines, 'ER  -', ''].join('\r\n');
   }).join('\r\n');

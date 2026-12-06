@@ -49,7 +49,7 @@ ER  -`).papers;
   const config = { ...PROVIDERS.grok, provider: 'grok' as const, apiKey: 'test-key' };
   const output = await matchResults(project, config, '', new AbortController().signal, () => {});
   const references = projectReferences({ ...project, ...output });
-  expect(sourceCalls).toEqual(['effect of pressure on absorption rate']);
+  expect(sourceCalls).toEqual(['temperature response', 'effect of pressure on absorption rate']);
   expect(references.map((paper) => paper.doi)).toEqual(['10.1000/original', '10.1000/new']);
   const markdown = resultsMarkdown(output.results, references);
   expect(markdown).toContain('支持 [1]');

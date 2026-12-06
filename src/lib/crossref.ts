@@ -131,8 +131,12 @@ export async function lookupCrossref(doi: string, email: string, signal?: AbortS
   if (isEmail(email)) url.searchParams.set('mailto', email.trim());
   const { status, body } = await readResponse(url.toString(), signal);
   if (status !== 200) throw new Error(status === 404 ? 'Crossref 未收录此 DOI' : `HTTP ${status}`);
-  const result = JSON.parse(body) as { message?: CrossrefWork };
-  const paper = result.message ? toPaper(result.message) : null;
-  if (!paper || paper.doi !== doi) throw new Error('Crossref 未返回对应的有效题录');
-  return paper;
+  try {
+    const result = JSON.parse(body) as { message?: CrossrefWork };
+    const paper = result?.message ? toPaper(result.message) : null;
+    if (paper?.doi === doi) return paper;
+  } catch {
+    throw new Error('Crossref 返回的题录无法解析，请稍后重试。');
+  }
+  throw new Error('Crossref 未返回对应的有效题录');
 }

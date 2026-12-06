@@ -19,7 +19,7 @@ function authorName(value: string): AuthorName {
 export function referenceType(raw: string): string {
   const type = raw.toLowerCase();
   if (/^(thes|dissertation|thesis)$|学位|硕士|博士|thesis|dissertation/.test(type)) return 'dissertation';
-  if (/^(chap|book-section)$|chapter|book section/.test(type)) return 'book-chapter';
+  if (/^(chap|echap|book-section)$|chapter|book section|图书章节/.test(type)) return 'book-chapter';
   if (/conference|proceedings|会议|^(conf|cpa|cpaper)$/.test(type)) return 'proceedings-article';
   if (/\bbook\b|图书|专著/.test(type)) return 'book';
   if (/report|报告|^rprt$/.test(type)) return 'report';
@@ -33,46 +33,46 @@ function makePaper(fields: Fields): Paper | null {
     entry.split(/[;；、]|(?<=[\u3400-\u9fff])[,，](?=[\u3400-\u9fff])/).map((name) => name.trim()).filter(Boolean).map(authorName),
   );
   const year = first(fields, 'year').match(/\b(?:1\d{3}|20\d{2}|21\d{2})\b/)?.[0];
-  const recordUrl = safeHttpUrl(first(fields, 'url'));
-  const doi = normalizeDoi(first(fields, 'doi')) ??
+  const recordUrl = (fields.url ?? []).map(safeHttpUrl).find(Boolean) ?? null;
+  const doi = (fields.doi ?? []).map(normalizeDoi).find(Boolean) ??
     (recordUrl && /^https?:\/\/(?:dx\.)?doi\.org\//i.test(recordUrl) ? normalizeDoi(recordUrl) : null);
   const start = first(fields, 'start');
   const end = first(fields, 'end');
-  const pages = first(fields, 'pages') || (start && end && start !== end ? `${start}-${end}` : start);
-  const venue = plainText(first(fields, 'venue'));
+  const pages = first(fields, 'pages') || (start && end && start !== end ? `${start}-${end}` : start || end);
+  const venue = plainText(first(fields, 'journal', 'venue', 'publisher'));
   return {
     id: doi ? `doi:${doi}` : `imported:${JSON.stringify([normalizeTitle(title), year ?? '', authors[0]?.displayName ?? ''])}`,
     title, authors, doi, year: year ? Number(year) : null, venue, recordUrl,
     abstract: plainText(first(fields, 'abstract')), citations: null,
     isOpenAccess: false, oaUrl: null, volume: first(fields, 'volume') || null,
-    issue: first(fields, 'issue') || null, pages: pages || null, language: hasCjk(title) ? 'zh' : null,
-    type: referenceType(first(fields, 'type')), sources: ['imported'],
+    issue: first(fields, 'issue') || null, pages: pages || null, language: first(fields, 'language') || (hasCjk(title) ? 'zh' : null),
+    type: referenceType(first(fields, 'type', 'databaseType')), sources: ['imported'],
   };
 }
 
 const RIS: Record<string, string> = {
   TY: 'type', TI: 'title', T1: 'title', AU: 'author', A1: 'author', PY: 'year', Y1: 'year', DA: 'year',
-  JO: 'venue', JF: 'venue', T2: 'venue', JA: 'venue', VL: 'volume', IS: 'issue',
-  SP: 'start', EP: 'end', DO: 'doi', UR: 'url', AB: 'abstract', N2: 'abstract', PB: 'venue',
+  JO: 'venue', JF: 'journal', T2: 'venue', JA: 'venue', J2: 'venue', VL: 'volume', IS: 'issue',
+  SP: 'start', EP: 'end', DO: 'doi', UR: 'url', AB: 'abstract', N2: 'abstract', PB: 'publisher', LA: 'language',
 };
 const ENDNOTE: Record<string, string> = {
-  '0': 'type', R: 'doi', T: 'title', A: 'author', D: 'year', J: 'venue', B: 'venue', I: 'venue',
-  V: 'volume', N: 'issue', P: 'pages', U: 'url', X: 'abstract', '6': 'doi', '9': 'doi',
+  '0': 'type', R: 'doi', T: 'title', A: 'author', D: 'year', J: 'journal', B: 'venue', I: 'publisher',
+  V: 'volume', N: 'issue', P: 'pages', U: 'url', X: 'abstract', G: 'language',
 };
 const REFWORKS: Record<string, string> = {
-  RT: 'type', T1: 'title', A1: 'author', YR: 'year', JF: 'venue', T2: 'venue',
-  VO: 'volume', IS: 'issue', SP: 'start', OP: 'end', DO: 'doi', UL: 'url', AB: 'abstract', PB: 'venue',
+  RT: 'type', T1: 'title', A1: 'author', YR: 'year', JF: 'journal', T2: 'venue',
+  VO: 'volume', IS: 'issue', SP: 'start', OP: 'end', DO: 'doi', UL: 'url', AB: 'abstract', PB: 'publisher',
 };
 const NAMES: Record<string, string> = {
   'reference type': 'type', type: 'type', title: 'title', author: 'author', authors: 'author',
-  journal: 'venue', 'secondary title': 'venue', 'conference name': 'venue', publisher: 'venue',
+  journal: 'journal', 'secondary title': 'venue', 'conference name': 'venue', publisher: 'publisher',
   year: 'year', date: 'year', volume: 'volume', issue: 'issue', pages: 'pages', doi: 'doi',
-  url: 'url', abstract: 'abstract', 'sourcedatabase-来源库': 'type', 'srcdatabase-来源库': 'type',
+  url: 'url', abstract: 'abstract', language: 'language', 'sourcedatabase-来源库': 'databaseType', 'srcdatabase-来源库': 'databaseType',
   'title-题名': 'title', 'author-作者': 'author', 'source-文献来源': 'venue', 'year-年': 'year',
   'year-年份': 'year', 'pubtime-发表时间': 'year', 'volume-卷': 'volume', 'period-期': 'issue',
   'page-页码': 'pages', 'page-页': 'pages', 'summary-摘要': 'abstract', 'doi-doi': 'doi', 'link-链接': 'url',
   题名: 'title', 标题: 'title', 作者: 'author', 刊名: 'venue', '文献来源': 'venue', 年份: 'year',
-  年: 'year', 卷: 'volume', 期: 'issue', 页码: 'pages', 摘要: 'abstract', 来源库: 'type', 链接: 'url',
+  年: 'year', 卷: 'volume', 期: 'issue', 页码: 'pages', 摘要: 'abstract', 来源库: 'databaseType', 链接: 'url', 语种: 'language',
 };
 
 export interface ImportReport {
@@ -90,11 +90,13 @@ export function parseTaggedReferences(text: string): ImportReport {
   let fields: Fields = {};
   let continuation: string[] | undefined;
   let started = false;
+  let titleTag: string | undefined;
   function flush() {
     if (started) records.push(fields);
     started = false;
     fields = {};
     continuation = undefined;
+    titleTag = undefined;
   }
   for (const line of text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)) {
     if (/^\s*ER\s*-/.test(line)) {
@@ -102,7 +104,7 @@ export function parseTaggedReferences(text: string): ImportReport {
       continue;
     }
     const ris = line.match(/^\s*([A-Z0-9]{2})\s{1,4}-\s*(.*)$/);
-    const endnote = line.match(/^\s*%([A-Z0-9])\s+(.*)$/);
+    const endnote = line.match(/^\s*%([A-Z0-9])(?:\s+(.*))?$/);
     const refworks = line.match(/^\s*([A-Z][A-Z0-9])\s+(.*)$/);
     const named = line.match(/^\s*(?:\{([^}]+)\}|\(([^)]+)\)|([^:：=]{1,64}))\s*[:：=]\s*(.*)$/);
     const tag = ris?.[1] ?? endnote?.[1] ?? refworks?.[1] ?? (named?.[1] ?? named?.[2] ?? named?.[3])?.trim().toLowerCase();
@@ -110,14 +112,17 @@ export function parseTaggedReferences(text: string): ImportReport {
       if (line.trim() && continuation) continuation[continuation.length - 1] += ` ${line.trim()}`;
       continue;
     }
-    const key = (ris ? RIS : endnote ? ENDNOTE : refworks ? REFWORKS : NAMES)[tag];
+    const tags = ris ? RIS : endnote ? ENDNOTE : refworks ? REFWORKS : NAMES;
+    const key = Object.hasOwn(tags, tag) ? tags[tag] : undefined;
     const value = (ris?.[2] ?? endnote?.[2] ?? refworks?.[2] ?? named?.[4] ?? '').trim();
     if (!key) {
       if (!ris && !endnote && !named && continuation) continuation[continuation.length - 1] += ` ${line.trim()}`;
       else continuation = undefined;
       continue;
     }
-    if (key === 'type' || (key === 'title' && fields.title?.length)) flush();
+    if (key === 'type' || (key === 'databaseType' && fields.databaseType) ||
+        (key === 'title' && titleTag && (!ris || titleTag === tag))) flush();
+    if (key === 'title') titleTag ??= tag;
     continuation = fields[key] ??= [];
     continuation.push(value);
     started = true;
@@ -135,7 +140,8 @@ export function parseEndNoteXml(xml: string): ImportReport {
     return {
       type: [record.querySelector('ref-type')?.getAttribute('name') ?? read('ref-type')[0] ?? ''],
       title: read('titles > title'), author: read('contributors > authors > author'),
-      venue: read('titles > secondary-title, periodical > full-title, publisher'), year: read('dates > year'),
+      journal: read('periodical > full-title'), venue: read('titles > secondary-title'), publisher: read('publisher'),
+      year: read('dates > year'), language: read('language'),
       pages: read('pages'), volume: read('volume'), issue: read('number'), doi: read('electronic-resource-num'),
       abstract: read('abstract'), url: read('urls > related-urls > url'),
     };

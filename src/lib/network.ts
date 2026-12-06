@@ -21,9 +21,9 @@ function retryDelay(response: Response | undefined, attempt: number): number {
 
 export async function requestText(
   url: string,
-  options: RequestInit & { timeout?: number; retries?: number } = {},
+  options: RequestInit & { timeout?: number; retries?: number; retryStatuses?: readonly number[] } = {},
 ): Promise<{ response: Response; body: string }> {
-  const { timeout = 25_000, retries = 2, signal: callerSignal, ...init } = options;
+  const { timeout = 25_000, retries = 2, retryStatuses = [408, 429, 500, 502, 503, 504], signal: callerSignal, ...init } = options;
   const caller = callerSignal ?? undefined;
   for (let attempt = 0; ; attempt += 1) {
     caller?.throwIfAborted();
@@ -33,13 +33,14 @@ export async function requestText(
     try {
       response = await fetch(url, { ...init, signal, redirect: 'error', credentials: 'omit' });
       const body = await response.text();
-      if (attempt >= retries || ![408, 429, 500, 502, 503, 504].includes(response.status)) {
+      signal.throwIfAborted();
+      if (attempt >= retries || !retryStatuses.includes(response.status)) {
         return { response, body };
       }
       if (retryDelay(response, attempt) > 20_000) return { response, body };
     } catch (error) {
       caller?.throwIfAborted();
-      if (attempt >= retries || (deadline.aborted && init.method === 'POST')) {
+      if (attempt >= retries || init.method?.toUpperCase() === 'POST') {
         const message = deadline.aborted ? '请求超时，请稍后重试。' : '连接失败，请检查网络、服务地址或浏览器跨域限制。';
         throw new Error(message, { cause: error });
       }
