@@ -39,6 +39,8 @@ export function mergePapers(left: Paper, right: Paper): Paper {
     abstract,
     isOpenAccess,
     oaUrl: (left.isOpenAccess ? left.oaUrl : null) || (right.isOpenAccess ? right.oaUrl : null),
+    pdfUrl: left.pdfUrl || right.pdfUrl || null,
+    recordUrl: left.recordUrl || right.recordUrl || null,
     volume: left.volume || right.volume,
     issue: left.issue || right.issue,
     pages: left.pages || right.pages,
@@ -81,7 +83,7 @@ async function attempt(source: SourceId, run: () => Promise<Paper[]>): Promise<{
   }
 }
 
-export async function searchPapers(input: SearchParams): Promise<SearchReport> {
+export async function searchPapers(input: SearchParams, signal?: AbortSignal): Promise<SearchReport> {
   const query = input.query.trim();
   if (!query) throw new Error('检索词为空');
   const enabled = (Object.keys(input.sources) as SourceId[]).filter((source) => input.sources[source]);
@@ -99,11 +101,12 @@ export async function searchPapers(input: SearchParams): Promise<SearchReport> {
   };
 
   const jobs = enabled.map((source) => {
-    if (source === 'openalex') return attempt(source, () => searchOpenAlex(params));
-    if (source === 'crossref') return attempt(source, () => searchCrossref(params));
-    return attempt(source, () => searchSemanticScholar(params));
+    if (source === 'openalex') return attempt(source, () => searchOpenAlex(params, signal));
+    if (source === 'crossref') return attempt(source, () => searchCrossref(params, signal));
+    return attempt(source, () => searchSemanticScholar(params, signal));
   });
   const outcomes = await Promise.all(jobs);
+  signal?.throwIfAborted();
   const warnings = outcomes.flatMap((outcome) => (outcome.warning ? [outcome.warning] : []));
   const fetched: Record<SourceId, number | null> = {
     openalex: null,

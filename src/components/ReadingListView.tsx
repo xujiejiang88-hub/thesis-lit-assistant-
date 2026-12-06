@@ -4,6 +4,7 @@ import { formatBibTeXList } from '../lib/bibtex';
 import { copyText, downloadText } from '../lib/download';
 import { formatGbt7714, formatGbtList } from '../lib/gbt7714';
 import type { ParsedReadingList, ReadingItem } from '../lib/readingList';
+import { formatRis } from '../lib/ris';
 import { splitTags } from '../lib/text';
 import { Button } from './Button';
 
@@ -94,6 +95,9 @@ export function ReadingListView({
           </Button>
           <Button onClick={() => download('bib')} disabled={items.length === 0}>
             {t('libraryBtnDownloadBib')}
+          </Button>
+          <Button onClick={() => downloadText('references.ris', formatRis(papers), 'text/plain;charset=utf-8')} disabled={!papers.length}>
+            {t('libraryBtnDownloadRis')}
           </Button>
           <Button onClick={() => download('json')} disabled={items.length === 0}>
             {t('libraryBtnExportJson')}

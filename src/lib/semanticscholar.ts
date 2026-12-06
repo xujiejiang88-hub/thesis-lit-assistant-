@@ -1,3 +1,4 @@
+import { requestText } from './network';
 import { normalizeDoi } from './ids';
 import { plainText, safeHttpUrl } from './text';
 import type { AuthorName, Paper, SearchParams } from '../types';
@@ -47,6 +48,8 @@ function toPaper(work: S2Paper): Paper | null {
     abstract: work.abstract ? plainText(work.abstract) : '',
     isOpenAccess: Boolean(oaUrl),
     oaUrl,
+    pdfUrl: oaUrl,
+    recordUrl: safeHttpUrl(work.url),
     volume: null,
     issue: null,
     pages: null,
@@ -56,24 +59,15 @@ function toPaper(work: S2Paper): Paper | null {
   };
 }
 
-export async function searchSemanticScholar(params: SearchParams): Promise<Paper[]> {
-  let response: Response;
-  try {
-    response = await fetch(buildSemanticScholarUrl(params), {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(20000),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error('请求超时', { cause: error });
-    }
-    throw new Error('浏览器未能完成请求（网络中断或跨域被拒绝）', { cause: error });
-  }
+export async function searchSemanticScholar(params: SearchParams, signal?: AbortSignal): Promise<Paper[]> {
+  const { response, body } = await requestText(buildSemanticScholarUrl(params), {
+    headers: { Accept: 'application/json' }, signal, timeout: 20000,
+  });
   if (response.status === 429) {
     throw new Error('触发速率限制（429）。未使用 API key 时限额很低，本次已跳过');
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const data = (await response.json()) as { data?: S2Paper[] };
+  const data = JSON.parse(body) as { data?: S2Paper[] };
   if (!Array.isArray(data.data)) throw new Error('返回的数据无法解析');
   return data.data.map(toPaper).filter((paper): paper is Paper => paper !== null);
 }

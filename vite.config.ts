@@ -67,7 +67,8 @@ export default defineConfig({
   ],
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    pool: 'threads',
+    include: ['src/**/*.test.ts', 'bridge/**/*.test.mjs'],
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },
 });

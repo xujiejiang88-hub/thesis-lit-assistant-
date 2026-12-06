@@ -126,7 +126,7 @@ test('opens and closes Settings dialog via keyboard', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
-  await expect(dialog.getByLabel('xAI API 密钥')).toBeVisible();
+  await expect(dialog.getByLabel('当前后端的 API 密钥')).toBeVisible();
 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

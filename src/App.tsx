@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from './components/Button';
 import { DemoBanner } from './components/DemoBanner';
 import { KeywordPanel } from './components/KeywordPanel';
@@ -7,19 +7,25 @@ import { LocalFirstHero } from './components/LocalFirstHero';
 import { Mark } from './components/Mark';
 import { OutlinePanel } from './components/OutlinePanel';
 import { PaperCard } from './components/PaperCard';
+import { PipelineView } from './components/PipelineView';
 import { ReadingListView } from './components/ReadingListView';
+import { ReferenceImports } from './components/ReferenceImports';
+import { ResultsView } from './components/ResultsView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SummaryDialog } from './components/SummaryDialog';
 import { ThemeToggle } from './components/ThemeToggle';
 import { getDemoBundle, getDemoSummary } from './demo';
+import { useProjects } from './hooks/useProjects';
 import { useReadingList, useSettings } from './hooks/useWorkspace';
 import { useI18n } from './i18n';
 import { formatBibTeX, formatBibTeXList } from './lib/bibtex';
 import type { LiteratureOutline } from './lib/citations';
+import { dedupePapers } from './lib/dedupe';
 import { copyText, downloadText } from './lib/download';
 import { formatGbt7714, formatGbtList } from './lib/gbt7714';
-import { draftOutline, suggestKeywords, summarizePaper } from './lib/grok';
-import { searchPapers } from './lib/search';
+import { draftOutline, suggestKeywords, summarizePaper } from './lib/literatureAi';
+import { PROVIDERS } from './lib/providers';
+import { mergePapers, searchPapers } from './lib/search';
 import { isEmail } from './lib/text';
 import type { KeywordSuggestion, Paper, PaperSummary, SortKey, SourceId } from './types';
 
@@ -33,6 +39,14 @@ const EXAMPLES = [
 
 const PER_PAGE = 12;
 const THIS_YEAR = new Date().getFullYear();
+const VIEWS = [
+  ['pipeline', 'navPipeline'],
+  ['results', 'navResults'],
+  ['search', 'navSearch'],
+  ['library', 'navLibrary'],
+] as const;
+
+type View = (typeof VIEWS)[number][0];
 
 interface OutlinePack {
   outline: LiteratureOutline;
@@ -42,12 +56,15 @@ interface OutlinePack {
 
 export default function App() {
   const { locale, t } = useI18n();
-  const { settings, updateSettings, apiKey, setApiKey, clearKey } = useSettings();
+  const { settings, updateSettings, apiKey, config, setApiKey } = useSettings();
   const reading = useReadingList();
-  const [view, setView] = useState<'search' | 'library'>('search');
+  const [view, setView] = useState<View>('pipeline');
   const [demoMode, setDemoMode] = useState(false);
+  const projects = useProjects();
+  const libraryImports = reading.items.filter((item) => item.paper.sources.includes('imported')).map((item) => item.paper);
+  const manualRequests = useRef<AbortController | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [topic, setTopic] = useState('');
+  const [topicOverride, setTopic] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [queryTouched, setQueryTouched] = useState(false);
   const [yearFrom, setYearFrom] = useState(THIS_YEAR - 8);
@@ -94,39 +111,29 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Keep bundled demo strings synced when user switches language while in demo mode.
-  useEffect(() => {
-    if (!demoMode) return;
-    const bundle = getDemoBundle(locale);
-    setTopic(bundle.topic);
-    setKeywordTopic(bundle.topic);
-    setSummaries(bundle.summaries);
-    setOutlinePack((prev) =>
-      prev
-        ? {
-            outline: bundle.outline,
-            papers: bundle.papers,
-            signature: bundle.papers.map((paper) => paper.id).join('|'),
-          }
-        : prev,
-    );
-    if (summaryTarget) {
-      setSummary(getDemoSummary(summaryTarget.id, locale));
-    }
-  }, [demoMode, locale, summaryTarget]);
-
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeSummary = useCallback(() => setSummaryTarget(null), []);
+  const demo = demoMode ? getDemoBundle(locale) : null;
+  const topic = topicOverride ?? demo?.topic ?? '';
+  const visibleKeywords = demo?.keywords ?? keywords;
   const savedIds = new Set(reading.items.map((item) => item.id));
   const selectedList = [...selected.values()];
   const exportPapers = selectedList.length > 0 ? selectedList : papers;
   const selectedIds = selectedList.map((paper) => paper.id).join('|');
 
+  function manualSignal() {
+    manualRequests.current ??= new AbortController();
+    return manualRequests.current.signal;
+  }
+
   function startDemoMode() {
     const bundle = getDemoBundle(locale);
+    projects.cancel();
+    manualRequests.current?.abort();
+    manualRequests.current = null;
     setDemoMode(true);
     setView('search');
-    setTopic(bundle.topic);
+    setTopic(null);
     setQuery(bundle.query);
     setQueryTouched(false);
     setYearFrom(bundle.yearFrom);
@@ -134,9 +141,10 @@ export default function App() {
     setMinCitations(0);
     setOaOnly(false);
     setSort('relevance');
-    setKeywords(bundle.keywords);
-    setKeywordTopic(bundle.topic);
+    setKeywords(null);
+    setKeywordTopic('');
     setKeywordError(null);
+    setKeywordLoading(false);
     setPapers(bundle.papers);
     setFetched({ openalex: bundle.papers.length, crossref: null, semanticscholar: null });
     setSearched(true);
@@ -146,22 +154,25 @@ export default function App() {
     setPage(1);
     setHasMore(false);
     setSelected(new Map());
-    setSummaries(bundle.summaries);
+    setSummaries({});
+    setSummaryTarget(null);
+    setSummary(null);
+    setSummaryError(null);
+    setSummaryLoading(false);
     setOutlineError(null);
-    setOutlinePack({
-      outline: bundle.outline,
-      papers: bundle.papers,
-      signature: bundle.papers.map((paper) => paper.id).join('|'),
-    });
+    setOutlineLoading(false);
+    setOutlinePack(null);
     setToast(t('toastDemoLoaded'));
     setStatus(t('toastDemoLoaded'));
   }
 
-  function exitDemoMode() {
+  function exitDemoMode(keepQuery = false) {
     setDemoMode(false);
-    setTopic('');
-    setQuery('');
-    setQueryTouched(false);
+    setTopic(keepQuery ? topic : null);
+    if (!keepQuery) {
+      setQuery('');
+      setQueryTouched(false);
+    }
     setKeywords(null);
     setKeywordTopic('');
     setPapers([]);
@@ -170,9 +181,16 @@ export default function App() {
     setOutlinePack(null);
     setSummaryTarget(null);
     setSummary(null);
+    setSummaryError(null);
     setSummaries({});
     setToast(t('toastDemoExited'));
     setStatus(t('toastDemoExited'));
+  }
+
+  function navigate(next: View) {
+    if (demoMode && (next === 'pipeline' || next === 'results')) exitDemoMode();
+    setView(next);
+    window.scrollTo({ top: 0 });
   }
 
   async function notifyCopy(text: string, ok: string) {
@@ -197,10 +215,6 @@ export default function App() {
 
   async function onSuggest() {
     if (demoMode) {
-      const bundle = getDemoBundle(locale);
-      setKeywords(bundle.keywords);
-      setKeywordTopic(topic.trim() || bundle.topic);
-      setKeywordError(null);
       setToast(t('demoNoAiCallNotice'));
       return;
     }
@@ -215,16 +229,18 @@ export default function App() {
     }
     setKeywordLoading(true);
     setKeywordError(null);
+    const signal = manualSignal();
     try {
-      const result = await suggestKeywords({ apiKey, model: settings.model, topic });
+      const result = await suggestKeywords({ config, topic, signal });
+      if (signal.aborted) return;
       setKeywords(result);
       setKeywordTopic(topic.trim());
       if (!queryTouched) setQuery(result.suggestedQuery);
       setToast(t('toastKeywordsReady'));
     } catch (error) {
-      setKeywordError(error instanceof Error ? error.message : t('errSuggestFailed'));
+      if (!signal.aborted) setKeywordError(error instanceof Error ? error.message : t('errSuggestFailed'));
     } finally {
-      setKeywordLoading(false);
+      if (!signal.aborted) setKeywordLoading(false);
     }
   }
 
@@ -254,6 +270,7 @@ export default function App() {
     setSearching(true);
     setSearchError(null);
     setSearched(true);
+    const signal = manualSignal();
     try {
       const report = await searchPapers({
         query: q,
@@ -266,7 +283,8 @@ export default function App() {
         perPage: PER_PAGE,
         mailto,
         sources,
-      });
+      }, signal);
+      if (signal.aborted) return;
       setPapers(report.papers);
       setWarnings([...localWarnings, ...report.warnings]);
       setFetched(report.fetched);
@@ -278,18 +296,19 @@ export default function App() {
       ].filter(Boolean);
       setStatus(t('statusSearchDone', { bits: bits.join(', '), count: report.papers.length }));
     } catch (error) {
+      if (signal.aborted) return;
       setPapers([]);
       setWarnings(localWarnings);
       setSearchError(error instanceof Error ? error.message : t('errSearchFailed'));
       setStatus(t('statusSearchFailed'));
     } finally {
-      setSearching(false);
+      if (!signal.aborted) setSearching(false);
     }
   }
 
   function onSearch(event: FormEvent) {
     event.preventDefault();
-    if (demoMode) setDemoMode(false);
+    if (demoMode) exitDemoMode(true);
     setPage(1);
     setSelected(new Map());
     setOutlinePack(null);
@@ -307,13 +326,6 @@ export default function App() {
 
   async function generateOutline(list: Paper[]) {
     if (demoMode) {
-      const bundle = getDemoBundle(locale);
-      setOutlineError(null);
-      setOutlinePack({
-        outline: bundle.outline,
-        papers: bundle.papers,
-        signature: bundle.papers.map((paper) => paper.id).join('|'),
-      });
       setToast(t('demoNoAiCallNotice'));
       return;
     }
@@ -330,26 +342,22 @@ export default function App() {
     if (list.length > 12) setToast(t('toastBatchLimit'));
     setOutlineLoading(true);
     setOutlineError(null);
+    const signal = manualSignal();
     try {
-      const result = await draftOutline({ apiKey, model: settings.model, topic, papers: batch });
+      const result = await draftOutline({ config, topic, papers: batch, signal });
+      if (signal.aborted) return;
       setOutlinePack({ ...result, signature: batch.map((paper) => paper.id).join('|') });
       setToast(t('toastOutlineReady'));
     } catch (error) {
-      setOutlineError(error instanceof Error ? error.message : t('errOutlineFailed'));
+      if (!signal.aborted) setOutlineError(error instanceof Error ? error.message : t('errOutlineFailed'));
     } finally {
-      setOutlineLoading(false);
+      if (!signal.aborted) setOutlineLoading(false);
     }
   }
 
   async function openSummary(paper: Paper, force = false) {
     setSummaryTarget(paper);
-    if (demoMode) {
-      const demoSummary = getDemoSummary(paper.id, locale);
-      setSummary(demoSummary);
-      setSummaryError(demoSummary ? null : t('demoSummaryFallbackNotice'));
-      setSummaryLoading(false);
-      return;
-    }
+    if (demoMode) return;
     const cached = summaries[paper.id];
     if (cached && !force) {
       setSummary(cached);
@@ -366,15 +374,17 @@ export default function App() {
     setSummary(null);
     setSummaryError(null);
     setSummaryLoading(true);
+    const signal = manualSignal();
     try {
-      const result = await summarizePaper({ apiKey, model: settings.model, topic, paper });
+      const result = await summarizePaper({ config, topic, paper, signal });
+      if (signal.aborted) return;
       setSummary(result);
       setSummaries((prev) => ({ ...prev, [paper.id]: result }));
       if (reading.items.some((item) => item.id === paper.id)) reading.updateItem(paper.id, { summary: result });
     } catch (error) {
-      setSummaryError(error instanceof Error ? error.message : t('errSummaryFailed'));
+      if (!signal.aborted) setSummaryError(error instanceof Error ? error.message : t('errSummaryFailed'));
     } finally {
-      setSummaryLoading(false);
+      if (!signal.aborted) setSummaryLoading(false);
     }
   }
 
@@ -389,6 +399,7 @@ export default function App() {
     sources.crossref ? `Crossref ${fetched.crossref ?? '—'}` : '',
     sources.semanticscholar ? `Semantic Scholar ${fetched.semanticscholar ?? '—'}` : '',
   ].filter(Boolean);
+  const visibleSummary = demo && summaryTarget ? getDemoSummary(summaryTarget.id, locale) : summary;
 
   return (
     <div className="page">
@@ -407,27 +418,17 @@ export default function App() {
           </div>
           <div className="mast-actions">
             <nav className="nav-view" aria-label={t('navLabel')}>
-              <button
-                type="button"
-                aria-current={view === 'search' ? 'page' : undefined}
-                onClick={() => {
-                  setView('search');
-                  window.scrollTo({ top: 0 });
-                }}
-              >
-                {t('navSearch')}
-              </button>
-              <button
-                type="button"
-                aria-current={view === 'library' ? 'page' : undefined}
-                onClick={() => {
-                  setView('library');
-                  window.scrollTo({ top: 0 });
-                }}
-                data-testid="nav-library"
-              >
-                {t('navLibrary')} <span className="count-pill">{reading.items.length}</span>
-              </button>
+              {VIEWS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={view === id ? 'page' : undefined}
+                  onClick={() => navigate(id)}
+                  data-testid={id === 'library' ? 'nav-library' : undefined}
+                >
+                  {t(label)}{id === 'library' && <> <span className="count-pill">{reading.items.length}</span></>}
+                </button>
+              ))}
             </nav>
             <LanguageToggle />
             <ThemeToggle />
@@ -446,14 +447,32 @@ export default function App() {
         </div>
       </header>
       <main id="content" className="wrap">
-        {view === 'search' ? (
+        {demoMode ? (
+          <DemoBanner onExit={() => exitDemoMode()} />
+        ) : view === 'pipeline' || (view === 'search' && !searched) ? (
+          <LocalFirstHero onStartDemo={startDemoMode} onOpenSettings={() => setSettingsOpen(true)} />
+        ) : null}
+        {view === 'pipeline' ? (
+          <PipelineView
+            workspace={projects}
+            config={config}
+            email={settings.mailto}
+            libraryImports={libraryImports}
+            onSettings={() => setSettingsOpen(true)}
+            onImport={() => navigate('library')}
+            onSave={(paper, paperSummary) => savePapers([paper], paperSummary)}
+          />
+        ) : view === 'results' ? (
+          <ResultsView
+            key={projects.project?.id ?? 'none'}
+            workspace={projects}
+            config={config}
+            email={settings.mailto}
+            onProject={() => navigate('pipeline')}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        ) : view === 'search' ? (
           <>
-            {demoMode ? (
-              <DemoBanner onExit={exitDemoMode} />
-            ) : !searched ? (
-              <LocalFirstHero onStartDemo={startDemoMode} onOpenSettings={() => setSettingsOpen(true)} />
-            ) : null}
-
             <form className="panel" onSubmit={onSearch}>
               <p className="panel-kicker">{t('panelTopicKicker')}</p>
               <div className="form-grid">
@@ -513,11 +532,11 @@ export default function App() {
                   {keywordError}
                 </p>
               ) : null}
-              {keywords ? (
+              {visibleKeywords ? (
                 <KeywordPanel
-                  suggestion={keywords}
+                  suggestion={visibleKeywords}
                   stale={!demoMode && keywordTopic !== topic.trim()}
-                  model={settings.model.trim() || 'grok-4.7'}
+                  model={config.model.trim() || PROVIDERS[config.provider].model}
                   demoMode={demoMode}
                   onUse={(value) => {
                     setQuery(value);
@@ -682,7 +701,7 @@ export default function App() {
                     demoMode={demoMode}
                     onToggle={togglePaper}
                     onSummarize={(item) => void openSummary(item)}
-                    onSave={(item) => savePapers([item], summaries[item.id] ?? null)}
+                    onSave={(item) => savePapers([item], demo?.summaries[item.id] ?? summaries[item.id] ?? null)}
                     onCopyGbt={(item) => void notifyCopy(formatGbt7714(item), t('toastCopiedGbt'))}
                     onCopyBib={(item) => void notifyCopy(formatBibTeX(item), t('toastCopiedBib'))}
                   />
@@ -716,8 +735,8 @@ export default function App() {
               <OutlinePanel
                 selected={selectedList}
                 pageCount={papers.length}
-                outline={outlinePack?.outline ?? null}
-                outlinePapers={outlinePack?.papers ?? []}
+                outline={demo?.outline ?? outlinePack?.outline ?? null}
+                outlinePapers={demo?.papers ?? outlinePack?.papers ?? []}
                 stale={!demoMode && outlinePack != null && selectedList.length > 0 && outlinePack.signature !== selectedIds}
                 loading={outlineLoading}
                 error={outlineError}
@@ -741,15 +760,33 @@ export default function App() {
             </div>
           </>
         ) : (
-          <ReadingListView
-            items={reading.items}
-            storageError={reading.storageError}
-            onUpdate={reading.updateItem}
-            onRemove={reading.removeItem}
-            onImport={reading.importJson}
-            onExportJson={reading.exportJson}
-            onNotice={setToast}
-          />
+          <>
+            <ReferenceImports
+              email={settings.mailto}
+              projectName={projects.project?.topic}
+              disabled={projects.busy || projects.loading}
+              onImport={(found) => {
+                const marked = found.map((paper): Paper => paper.sources.includes('imported')
+                  ? paper
+                  : { ...paper, sources: [...paper.sources, 'imported'] });
+                const imported = dedupePapers(marked, mergePapers);
+                reading.addPapers(imported);
+                projects.edit((current) => ({
+                  ...current,
+                  imports: dedupePapers([...current.imports, ...imported], mergePapers),
+                }));
+              }}
+            />
+            <ReadingListView
+              items={reading.items}
+              storageError={reading.storageError}
+              onUpdate={reading.updateItem}
+              onRemove={reading.removeItem}
+              onImport={reading.importJson}
+              onExportJson={reading.exportJson}
+              onNotice={setToast}
+            />
+          </>
         )}
         <footer className="footer">
           <p>{t('footerDisclaimer')}</p>
@@ -767,11 +804,12 @@ export default function App() {
       {settingsOpen ? (
         <SettingsDialog
           settings={settings}
-          apiKey={apiKey}
+          config={config}
+          demoMode={demoMode}
           onSettings={updateSettings}
           onApiKey={setApiKey}
           onClearKey={() => {
-            clearKey();
+            setApiKey('');
             setToast(t('toastKeyCleared'));
           }}
           onClose={closeSettings}
@@ -780,14 +818,14 @@ export default function App() {
       {summaryTarget ? (
         <SummaryDialog
           paper={summaryTarget}
-          summary={summary}
+          summary={visibleSummary}
           loading={summaryLoading}
-          error={summaryError}
+          error={demo ? (visibleSummary ? null : t('demoSummaryFallbackNotice')) : summaryError}
           demoMode={demoMode}
           saved={savedIds.has(summaryTarget.id)}
           onClose={closeSummary}
           onRetry={() => void openSummary(summaryTarget, true)}
-          onSave={() => savePapers([summaryTarget], summary)}
+          onSave={() => savePapers([summaryTarget], visibleSummary)}
         />
       ) : null}
     </div>

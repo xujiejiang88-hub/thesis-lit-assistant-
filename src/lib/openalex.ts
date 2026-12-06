@@ -1,3 +1,4 @@
+import { requestText } from './network';
 import { reconstructAbstract } from './abstract';
 import { normalizeDoi } from './ids';
 import { asText, hasCjk, plainText, safeHttpUrl } from './text';
@@ -48,6 +49,7 @@ export function buildOpenAlexUrl(params: SearchParams): string {
 interface OpenAlexLocation {
   raw_source_name?: string | null;
   pdf_url?: string | null;
+  is_oa?: boolean;
   source?: { display_name?: string | null; type?: string | null } | null;
 }
 
@@ -115,6 +117,11 @@ function toPaper(work: OpenAlexWork): Paper | null {
   const oaUrl = isOpenAccess
     ? safeHttpUrl(work.open_access?.oa_url || work.primary_location?.pdf_url || null)
     : null;
+  const locations = [work.primary_location, ...(work.locations ?? [])];
+  const pdfUrl = isOpenAccess ? locations.flatMap((location) => {
+    const url = location?.is_oa ? safeHttpUrl(location.pdf_url) : null;
+    return url ? [url] : [];
+  })[0] ?? null : null;
   const firstPage = asText(work.biblio?.first_page);
   const lastPage = asText(work.biblio?.last_page);
   return {
@@ -128,6 +135,8 @@ function toPaper(work: OpenAlexWork): Paper | null {
     abstract: reconstructAbstract(work.abstract_inverted_index),
     isOpenAccess,
     oaUrl,
+    pdfUrl,
+    recordUrl: safeHttpUrl(work.id),
     volume: asText(work.biblio?.volume),
     issue: asText(work.biblio?.issue),
     pages: pagesOf(firstPage, lastPage),
@@ -137,19 +146,9 @@ function toPaper(work: OpenAlexWork): Paper | null {
   };
 }
 
-async function readResponse(url: string): Promise<{ status: number; body: string }> {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(25000),
-    });
-    return { status: response.status, body: await response.text() };
-  } catch (error) {
-    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error('请求超时', { cause: error });
-    }
-    throw new Error('浏览器未能完成请求（网络中断或跨域被拒绝）', { cause: error });
-  }
+async function readResponse(url: string, signal?: AbortSignal): Promise<{ status: number; body: string }> {
+  const { response, body } = await requestText(url, { headers: { Accept: 'application/json' }, signal });
+  return { status: response.status, body };
 }
 
 function errorDetail(body: string, status: number): string {
@@ -170,12 +169,12 @@ export function parseOpenAlexBody(body: string): Paper[] {
   return data.results.map(toPaper).filter((paper): paper is Paper => paper !== null);
 }
 
-export async function searchOpenAlex(params: SearchParams): Promise<Paper[]> {
-  let response = await readResponse(buildOpenAlexUrl(params));
+export async function searchOpenAlex(params: SearchParams, signal?: AbortSignal): Promise<Paper[]> {
+  let response = await readResponse(buildOpenAlexUrl(params), signal);
   if (response.status === 400 && response.body.toLowerCase().includes('select')) {
     const retry = new URL(buildOpenAlexUrl(params));
     retry.searchParams.delete('select');
-    response = await readResponse(retry.toString());
+    response = await readResponse(retry.toString(), signal);
   }
   if (response.status !== 200) throw new Error(errorDetail(response.body, response.status));
   try {

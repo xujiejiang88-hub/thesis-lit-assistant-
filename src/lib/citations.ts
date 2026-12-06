@@ -19,9 +19,7 @@ export interface LiteratureOutline {
   usedFallbackText: boolean;
 }
 
-function normalizeBrackets(text: string): string {
-  return text.replace(/【(\d{1,3})】/g, '[$1]').replace(/［(\d{1,3})］/g, '[$1]');
-}
+const NUMBER_GROUP = /\[\s*(\d+(?:\s*[,，、;；–—~～-]\s*\d+)*)\s*\](?:\([^\n)]*\))?/g;
 
 export function sanitizeCitations(
   text: string,
@@ -29,18 +27,27 @@ export function sanitizeCitations(
   knownDois: readonly string[],
 ): CitationCheck {
   const invalid = new Set<number>();
-  const replaced = normalizeBrackets(text).replace(/\[(\d{1,3})\]/g, (full, raw: string) => {
-    const num = Number(raw);
-    if (!Number.isInteger(num) || num < 1 || num > count) {
-      invalid.add(num);
-      return '';
+  const normalized = text.replace(/【([\d\s,，、;；–—~～-]+)】|［([\d\s,，、;；–—~～-]+)］/g,
+    (_, a: string | undefined, b: string | undefined) => `[${a ?? b}]`);
+  const replaced = normalized.replace(NUMBER_GROUP, (_, raw: string) => {
+    const valid = new Set<number>();
+    const add = (num: number) => {
+      if (Number.isSafeInteger(num) && num >= 1 && num <= count) valid.add(num);
+      else invalid.add(num);
+    };
+    for (const part of raw.split(/[,，、;；]/)) {
+      const ends = part.split(/[–—~～-]/).map(Number);
+      const start = ends[0] ?? 0;
+      const end = ends[1];
+      if (end === undefined || end < start || end - start > 100) {
+        for (const num of ends) add(num);
+      } else {
+        for (let offset = 0; offset <= end - start; offset += 1) add(start + offset);
+      }
     }
-    return full;
+    return [...valid].map((num) => `[${num}]`).join('');
   });
-  const cleaned = replaced
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/ +([，。,.])/g, '$1')
-    .trim();
+  const cleaned = replaced.replace(/[^\S\n]+([，。,.])/g, '$1').trim();
 
   const known = new Set(
     knownDois.map((doi) => normalizeDoi(doi)).filter((doi): doi is string => Boolean(doi)),

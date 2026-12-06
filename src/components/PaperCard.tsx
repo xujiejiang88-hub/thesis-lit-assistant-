@@ -70,7 +70,7 @@ export function PaperCard({
           <div className="badges">
             {paper.sources.map((source) => (
               <span className="badge" key={source}>
-                {SOURCE_LABEL[source]}
+                {source === 'imported' ? t('paperBadgeImported') : SOURCE_LABEL[source]}
               </span>
             ))}
             {paper.language === 'zh' ? <span className="badge zh">{t('paperBadgeZh')}</span> : null}
