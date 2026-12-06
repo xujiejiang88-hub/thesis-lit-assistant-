@@ -1,92 +1,309 @@
-import { useState } from 'react';
-import { MODEL_SUGGESTIONS } from '../lib/grok';
+import { useEffect, useRef, useState } from 'react';
+import type { BridgeStatus } from '../hooks/useBridgeHealth';
+import { useI18n, type MessageKey } from '../i18n';
+import { copyText } from '../lib/download';
+import { checkBridgeHealth, testConnection } from '../lib/llm';
+import { PROVIDERS, type Backend, type LlmConfig, type Provider } from '../lib/providers';
 import type { Settings } from '../lib/settings';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
-interface SettingsDialogProps {
+const PROVIDER_ORDER: readonly Provider[] = ['bridge', 'grok', 'deepseek', 'kimi', 'custom'];
+
+const BRIDGE_PRESETS: readonly { id: string; labelKey: MessageKey; command: string }[] = [
+  { id: 'codex', labelKey: 'settingsBridgePresetCodex', command: 'npm run bridge -- --engine codex' },
+  { id: 'agy', labelKey: 'settingsBridgePresetAgy', command: 'npm run bridge -- --engine agy' },
+  { id: 'custom', labelKey: 'settingsBridgePresetCustom', command: 'npm run bridge -- --engine custom --cmd <cli>' },
+];
+
+interface Props {
   settings: Settings;
-  apiKey: string;
+  config: LlmConfig;
+  demoMode: boolean;
+  bridgeStatus: BridgeStatus;
+  bridgeEngine?: string | null;
+  onBridgeStatusChange: (status: 'connected' | 'disconnected', engine?: string | null) => void;
   onSettings: (patch: Partial<Settings>) => void;
   onApiKey: (value: string) => void;
   onClearKey: () => void;
   onClose: () => void;
 }
 
-export function SettingsDialog({ settings, apiKey, onSettings, onApiKey, onClearKey, onClose }: SettingsDialogProps) {
+export function SettingsDialog({
+  settings,
+  config,
+  demoMode,
+  bridgeStatus,
+  bridgeEngine = null,
+  onBridgeStatusChange,
+  onSettings,
+  onApiKey,
+  onClearKey,
+  onClose,
+}: Props) {
+  const { t } = useI18n();
   const [visible, setVisible] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'info' | 'ok' | 'bad'>('info');
+  const [presetId, setPresetId] = useState<string>('codex');
+  const [cmdCopied, setCmdCopied] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const { provider, apiKey } = config;
+  const spec = PROVIDERS[provider];
+  const local = provider === 'bridge';
+  const canEditUrl = local || provider === 'custom';
+  const activeCommand = BRIDGE_PRESETS.find((preset) => preset.id === presetId)?.command ?? BRIDGE_PRESETS[0]!.command;
+
+  useEffect(() => () => request.current?.abort(), []);
+
+  function updateBackend(patch: Partial<Backend>) {
+    setNotice('');
+    onSettings({ backends: { ...settings.backends, [provider]: { ...settings.backends[provider], ...patch } } });
+  }
+
+  async function copyBridgeCommand() {
+    try {
+      await copyText(activeCommand);
+      setCmdCopied(true);
+      window.setTimeout(() => setCmdCopied(false), 1800);
+    } catch {
+      setNoticeTone('bad');
+      setNotice(t('errCopyFailed'));
+    }
+  }
+
+  async function check() {
+    if (demoMode || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setTesting(true);
+    setNotice('');
+    try {
+      if (local) {
+        const info = await checkBridgeHealth(config, controller.signal);
+        if (!controller.signal.aborted) {
+          onBridgeStatusChange('connected', info.engine);
+          setNoticeTone('ok');
+          setNotice(`${t('settingsBridgeReady')} (${info.engine})`);
+        }
+      } else {
+        await testConnection(config, controller.signal);
+        if (!controller.signal.aborted) {
+          setNoticeTone('ok');
+          setNotice(t('settingsModelReady'));
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (local) onBridgeStatusChange('disconnected', null);
+        setNoticeTone('bad');
+        setNotice(error instanceof Error ? error.message : t('settingsConnectionFailed'));
+      }
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setTesting(false);
+    }
+  }
+
+  const bridgeStatusText =
+    bridgeStatus === 'connected'
+      ? bridgeEngine
+        ? `${t('bridgeChipConnected')} · ${bridgeEngine}`
+        : t('bridgeChipConnected')
+      : bridgeStatus === 'checking'
+        ? t('bridgeChipChecking')
+        : t('bridgeChipDisconnected');
+
   return (
-    <Dialog title="设置" onClose={onClose}>
-      <div className="field">
-        <label htmlFor="api-key">xAI API 密钥</label>
-        <input
-          id="api-key"
-          type={visible ? 'text' : 'password'}
-          value={apiKey}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder="粘贴你自己的密钥"
-          onChange={(event) => onApiKey(event.target.value)}
-        />
-        <p className="help">
-          密钥只留在这台浏览器里。勾选记住后写入 localStorage；请求只发往 https://api.x.ai/v1/chat/completions，不会写进日志、阅读清单或导出文件。
-        </p>
-      </div>
-      <div className="actions">
-        <label className="check">
-          <input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />
-          显示密钥
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={settings.rememberKey}
-            onChange={(event) => onSettings({ rememberKey: event.target.checked })}
-          />
-          在此浏览器记住密钥
-        </label>
-        <Button variant="danger" onClick={onClearKey} disabled={!apiKey}>
-          清除密钥
-        </Button>
-      </div>
-      <div className="field">
-        <label htmlFor="model-id">模型编号</label>
-        <input
-          id="model-id"
-          list="model-suggestions"
-          value={settings.model}
-          spellCheck={false}
-          autoCapitalize="off"
-          onChange={(event) => onSettings({ model: event.target.value })}
-        />
-        <datalist id="model-suggestions">
-          {MODEL_SUGGESTIONS.map((model) => (
-            <option key={model} value={model} />
+    <Dialog title={t('btnSettings')} onClose={onClose}>
+      <section className="settings-local-card" aria-label={t('settingsLocalFirstTitle')} data-testid="settings-local-card">
+        <div className="hero-top">
+          <p className="panel-kicker">{t('settingsLocalFirstKicker')}</p>
+          <span className="bridge-chip is-static" data-status={bridgeStatus} data-testid="settings-bridge-status">
+            <span className="bridge-dot" aria-hidden="true" />
+            <span className="bridge-chip-label">{t('bridgeChipLabel')}</span>
+            <span className="bridge-chip-state">{bridgeStatusText}</span>
+          </span>
+        </div>
+        <h3 className="settings-local-title">{t('settingsLocalFirstTitle')}</h3>
+        <p className="help">{t('settingsLocalFirstBody')}</p>
+        <div className="bridge-presets" role="group" aria-label={t('settingsBridgeCmdLabel')}>
+          {BRIDGE_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              className={presetId === preset.id ? 'chip active' : 'chip'}
+              onClick={() => {
+                setPresetId(preset.id);
+                setCmdCopied(false);
+              }}
+            >
+              {t(preset.labelKey)}
+            </button>
           ))}
-        </datalist>
-        <p className="help">
-          默认 grok-4.7，是 xAI 模型文档（2026-11-26）里的旗舰模型。账号若不能调用它，可改成文档中的其他编号，例如 grok-4.6。
+        </div>
+        <div className="cmd-row">
+          <code className="cmd-code" aria-label={t('settingsBridgeCmdLabel')}>
+            {activeCommand}
+          </code>
+          <Button onClick={() => void copyBridgeCommand()}>
+            {cmdCopied ? t('settingsCmdCopied') : t('settingsCopyCmd')}
+          </Button>
+        </div>
+        <div className="actions">
+          {local ? (
+            <span className="badge oa">{t('settingsLocalActiveBadge')}</span>
+          ) : (
+            <Button
+              variant="primary"
+              data-testid="switch-to-bridge-btn"
+              onClick={() => {
+                setNotice('');
+                setVisible(false);
+                onSettings({ provider: 'bridge' });
+              }}
+            >
+              {t('settingsUseLocalBridge')}
+            </Button>
+          )}
+        </div>
+      </section>
+
+      <fieldset disabled={testing} className="bare-fields">
+        <label className="field">
+          {t('settingsProvider')}
+          <select
+            value={provider}
+            data-testid="settings-provider-select"
+            onChange={(event) => {
+              setNotice('');
+              setVisible(false);
+              onSettings({ provider: event.target.value as Provider });
+            }}
+          >
+            {PROVIDER_ORDER.map((id) => {
+              const item = PROVIDERS[id];
+              return (
+                <option key={id} value={id}>
+                  {id === 'bridge' ? t('settingsBridge') : id === 'custom' ? t('settingsCustom') : item.label}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <div className="badges provider-badges">
+          <span className={spec.isLocal ? 'badge oa' : 'badge'}>
+            {spec.isLocal ? t('settingsProviderBadgeLocal') : t('settingsProviderBadgeCloud')}
+          </span>
+          {spec.openaiCompatible ? <span className="badge">{t('settingsProviderBadgeOpenAi')}</span> : null}
+          {config.vision && !spec.isLocal ? <span className="badge zh">{t('settingsProviderBadgeVision')}</span> : null}
+        </div>
+        {local && <p className="help">{t('settingsBridgeHelp', { command: activeCommand })}</p>}
+        {canEditUrl ? (
+          <label className="field">
+            {t('settingsBaseUrl')}
+            <input
+              value={config.baseUrl}
+              placeholder={local ? PROVIDERS.bridge.baseUrl : 'https://api.example.org/v1'}
+              onChange={(event) => updateBackend({ baseUrl: event.target.value })}
+              spellCheck={false}
+            />
+          </label>
+        ) : (
+          <p className="help">{PROVIDERS[provider].baseUrl}</p>
+        )}
+        {!local && (
+          <label className="field">
+            {t('settingsModel')}
+            <input
+              value={config.model}
+              placeholder={PROVIDERS[provider].model}
+              onChange={(event) => updateBackend({ model: event.target.value })}
+              spellCheck={false}
+            />
+          </label>
+        )}
+        <label className="field">
+          {t(local ? 'settingsBridgeToken' : 'settingsApiKey')}
+          <input
+            type={visible ? 'text' : 'password'}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={apiKey}
+            data-testid="settings-credential-input"
+            onChange={(event) => {
+              setNotice('');
+              onApiKey(event.target.value);
+            }}
+          />
+        </label>
+        <p className="help">{t('settingsCredentialsHelp')}</p>
+        <div className="actions">
+          <label className="check">
+            <input type="checkbox" checked={visible} onChange={(event) => setVisible(event.target.checked)} />
+            {t('settingsShowKey')}
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.rememberKey}
+              onChange={(event) => onSettings({ rememberKey: event.target.checked })}
+            />
+            {t('settingsRememberKey')}
+          </label>
+          <Button
+            onClick={() => {
+              setNotice('');
+              if (local) onBridgeStatusChange('disconnected', null);
+              onClearKey();
+            }}
+            disabled={!apiKey}
+          >
+            {t('settingsClearKey')}
+          </Button>
+          <Button
+            variant="primary"
+            data-testid="settings-test-btn"
+            onClick={() => void check()}
+            disabled={demoMode || !apiKey.trim()}
+          >
+            {t(testing ? 'settingsConnecting' : 'settingsConnect')}
+          </Button>
+        </div>
+        {demoMode && <p className="help">{t('demoNoAiCallNotice')}</p>}
+        {!local && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={config.vision}
+              onChange={(event) => updateBackend({ vision: event.target.checked })}
+            />
+            {t('settingsVision')}
+          </label>
+        )}
+        <label className="field">
+          {t('settingsEmail')}
+          <input
+            type="email"
+            autoComplete="email"
+            value={settings.mailto}
+            onChange={(event) => onSettings({ mailto: event.target.value })}
+          />
+        </label>
+        <p className="help">{t('settingsEmailHelp')}</p>
+      </fieldset>
+      {notice && (
+        <p
+          className={noticeTone === 'bad' ? 'callout bad' : noticeTone === 'ok' ? 'callout ok' : 'callout'}
+          role={noticeTone === 'bad' ? 'alert' : 'status'}
+          data-testid="settings-notice"
+        >
+          {notice}
         </p>
-      </div>
-      <div className="field">
-        <label htmlFor="mailto">联系邮箱（mailto）</label>
-        <input
-          id="mailto"
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          placeholder="you@example.com"
-          value={settings.mailto}
-          onChange={(event) => onSettings({ mailto: event.target.value })}
-        />
-        <p className="help">
-          只作为 OpenAlex 和 Crossref 的礼貌标识随检索请求发出，不会发给 xAI，也不会用来登录。留空也可以检索。
-        </p>
-      </div>
-      <p className="help">
-        2026-12-06 检查时，api.x.ai 的聊天接口返回 Access-Control-Allow-Origin: *，浏览器可以直接调用。若以后不再允许跨域，关键词、总结和提纲会显示错误，应用不会改用服务器代持密钥。
-      </p>
+      )}
+      <p className="hero-privacy-bar settings-privacy-bar">{t('settingsPrivacyNote')}</p>
     </Dialog>
   );
 }

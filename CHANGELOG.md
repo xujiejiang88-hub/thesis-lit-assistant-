@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **Key-free demo mode (`src/demo/`)**: Bundled 7 real OpenAlex papers on electrocatalytic CO2 reduction on copper-based catalysts (`CO2 电催化还原 铜基催化剂`) along with clearly labeled sample keywords, summaries, and a literature-review outline. Zero external AI network requests are made in demo mode.
+- **Bilingual i18n (`src/i18n/`)**: Typed Simplified Chinese (`zh`, default) and English (`en`) dictionaries persisted in `localStorage`, updating `<html lang>` and document title dynamically.
+- **Light (Sand) & Dark theme system (`src/theme/`, `src/styles.css`)**: Quiet surfaces, compact typography, ~18px rounded inputs, accent blue CTAs, automatic `prefers-color-scheme` detection, and a one-click theme toggle.
+- **Local-AI-first onboarding copy**: Highlights using local installed AI CLIs (Codex, Antigravity, Grok via local bridge) without extra cloud keys, with API keys as an optional fallback.
+- **Installable PWA + offline app shell**: Web manifest, generated PNG/SVG icons, and Workbox service worker respecting `/thesis-lit-assistant-/` while keeping external API calls strictly `NetworkOnly`.
+- **Playwright end-to-end test suite (`e2e/`)**: Deterministic Chromium tests mocking external APIs for demo mode, reading list add/remove, GB/T 7714 export download, settings dialog keyboard access, theme toggle, and language switching (`npm run e2e`).
+- **Repository documentation & CI**: Rewritten bilingual `README.md` with fresh screenshots, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, GitHub Issue/PR templates, `docs/repo-metadata.md`, and `.github/workflows/ci.yml`.
+
+### Changed
+
+- Improved accessibility and mobile responsiveness across header, filters, paper cards, dialogs, and toast/status announcements (`aria-live`, focus-visible rings, touch target sizing).
+
+## [1.0.0] - 2026-12-06
+
+### Added
+
+- Initial static web application for chemical-engineering undergraduate theses.
+- OpenAlex, Crossref, and optional Semantic Scholar search with DOI deduplication and OpenAlex inverted-index abstract reconstruction.
+- Keyword suggestions, per-paper summaries, and citation-verified review outlines.
+- Local reading list with notes, tags, JSON import/export, and GB/T 7714-2015 / BibTeX export.
+- GitHub Pages deployment workflow (`.github/workflows/pages.yml`).

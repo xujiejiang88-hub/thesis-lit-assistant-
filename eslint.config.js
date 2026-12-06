@@ -4,7 +4,12 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
-  { ignores: ['dist', 'node_modules', 'docs'] },
+  { ignores: ['dist', 'node_modules', 'docs', 'test-results', 'playwright-report'] },
+  {
+    files: ['bridge/**/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
   {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
@@ -21,7 +26,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['vite.config.ts', 'src/**/*.test.ts'],
+    files: ['vite.config.ts', 'playwright.config.ts', 'src/**/*.test.ts', 'e2e/**/*.ts'],
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
     },

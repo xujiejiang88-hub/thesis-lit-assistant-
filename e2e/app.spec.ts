@@ -1,0 +1,245 @@
+import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+test.beforeEach(async ({ page }) => {
+  // Deterministic tests: intercept any non-local requests.
+  await page.route('**/*', (route) => {
+    const url = route.request().url();
+    if (url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:') || url.startsWith('data:') || url.startsWith('blob:')) {
+      return route.continue();
+    }
+    if (url.startsWith('https://api.openalex.org/')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ results: [] }),
+      });
+    }
+    if (url.startsWith('https://api.crossref.org/')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: { items: [] } }),
+      });
+    }
+    return route.abort('blockedbyclient');
+  });
+});
+
+test('loads app with local-AI hero copy, bridge status chip, privacy note, and light/dark/system theme toggle', async ({ page }) => {
+  await page.goto('');
+
+  await expect(page).toHaveTitle('毕设文献助手');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { level: 1, name: '毕设文献助手' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: '用你电脑里已经装好的 AI' })).toBeVisible();
+  await expect(page.getByTestId('hero-privacy-note')).toBeVisible();
+
+  const chip = page.getByTestId('bridge-status-chip');
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute('data-status', 'disconnected');
+  await expect(chip).toContainText('未连接');
+
+  // Switch to Dark and verify persistence.
+  await page.getByTestId('theme-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'dark');
+
+  // Switch to Light and verify persistence.
+  await page.getByTestId('theme-light').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'light');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  // Switch back to System and verify persistence.
+  await page.getByTestId('theme-system').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-preference', 'system');
+});
+
+test('settings highlights local bridge first and bridge chip turns connected via /health', async ({ page }) => {
+  await page.route('http://127.0.0.1:8765/health', (route) => {
+    const auth = route.request().headers().authorization;
+    if (auth === 'Bearer test-bridge-token') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, engine: 'codex', vision: false }),
+      });
+    }
+    return route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { message: '需要正确的桥接令牌。' } }),
+    });
+  });
+
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByTestId('settings-local-card')).toBeVisible();
+  const firstOptionValue = await dialog.getByTestId('settings-provider-select').locator('option').first().getAttribute('value');
+  expect(firstOptionValue).toBe('bridge');
+
+  await dialog.getByTestId('switch-to-bridge-btn').click();
+  await dialog.getByTestId('settings-credential-input').fill('test-bridge-token');
+  await dialog.getByTestId('settings-test-btn').click();
+
+  await expect(dialog.getByTestId('settings-notice')).toContainText('桥接服务和令牌验证成功');
+  await expect(dialog.getByTestId('settings-bridge-status')).toHaveAttribute('data-status', 'connected');
+  await expect(dialog.getByTestId('settings-bridge-status')).toContainText('已连接');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  const heroChip = page.getByTestId('bridge-status-chip');
+  await expect(heroChip).toHaveAttribute('data-status', 'connected');
+  await expect(heroChip).toContainText('已连接');
+});
+
+test('demo mode renders real CO2 papers, outline, and summary with zero external AI calls', async ({ page }) => {
+  const aiRequests: string[] = [];
+  await page.route('https://api.x.ai/**', (route) => {
+    aiRequests.push(route.request().url());
+    return route.abort('blockedbyclient');
+  });
+
+  await page.goto('');
+  await page.getByTestId('try-demo-btn').click();
+
+  await expect(page.getByTestId('demo-banner')).toBeVisible();
+  await expect(page.getByTestId('demo-banner')).toContainText('示例数据');
+
+  const cards = page.getByTestId('paper-card');
+  await expect(cards).toHaveCount(7);
+  await expect(cards.first()).toContainText('Progress and Perspectives of Electrochemical CO2 Reduction on Copper');
+  await expect(cards.first()).toContainText('10.1021/acs.chemrev.8b00705');
+  // Legal OA PDF paper (#2, PMC PDF) exposes optional pdf.js preview button; non-OA paper (#6) does not.
+  await expect(cards.nth(1).getByTestId('preview-oa-pdf-btn')).toBeVisible();
+  await expect(cards.nth(5).getByTestId('preview-oa-pdf-btn')).toHaveCount(0);
+  await expect(cards.nth(6)).toContainText('碳和二氧化硅包裹的无定形CuO混合材料');
+
+  // Outline is shown and marked as sample data.
+  await expect(page.getByTestId('outline-content')).toBeVisible();
+  await expect(page.getByTestId('outline-content')).toContainText('示例数据');
+
+  // Triggering keyword suggestion & summary in demo mode must not call external AI APIs.
+  await page.getByRole('button', { name: '生成检索词' }).click();
+  await cards.first().getByRole('button', { name: '示例总结' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('示例数据');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  expect(aiRequests).toEqual([]);
+});
+
+test('pipeline and results views create a project and support zh/en switching', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('CO2 电催化还原 铜基催化剂');
+  await page.getByTestId('pipeline-prepare-btn').click();
+
+  await expect(page.getByTestId('pipeline-project')).toBeVisible();
+  await expect(page.getByTestId('pipeline-project')).toContainText('CO2 电催化还原 铜基催化剂');
+
+  await page.getByTestId('nav-results').click();
+  await expect(page.getByTestId('results-materials-panel')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: '我的成果' })).toBeVisible();
+
+  await page.getByTestId('lang-toggle').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'My Results' })).toBeVisible();
+  await page.getByTestId('nav-pipeline').click();
+  await expect(page.getByRole('heading', { level: 2, name: 'One-Click Review' })).toBeVisible();
+});
+
+test('adds and removes a paper in the reading list', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('try-demo-btn').click();
+
+  const firstSave = page.getByTestId('paper-card').first().getByTestId('save-paper-btn');
+  await firstSave.click();
+  await expect(firstSave).toBeDisabled();
+  await expect(page.getByTestId('nav-library')).toContainText('1');
+
+  await page.getByTestId('nav-library').click();
+  await expect(page.getByTestId('library-item')).toHaveCount(1);
+  await expect(page.getByTestId('library-item').first()).toContainText('Chemical Reviews');
+
+  // Remove with two-step confirmation.
+  await page.getByTestId('remove-item-btn').click();
+  await page.getByTestId('confirm-remove-btn').click();
+  await expect(page.getByTestId('library-item')).toHaveCount(0);
+  await expect(page.getByText('阅读清单是空的。')).toBeVisible();
+});
+
+test('downloads GB/T 7714 references file', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('try-demo-btn').click();
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('export-gbt-txt').click();
+  const download = await downloadPromise;
+
+  expect(download.suggestedFilename()).toBe('gbt7714-references.txt');
+  const filePath = await download.path();
+  expect(filePath).toBeTruthy();
+  const content = await readFile(filePath!, 'utf8');
+  expect(content).toContain('[1]');
+  expect(content).toMatch(/\[J(?:\/OL)?\]/);
+  expect(content).toContain('Chemical Reviews, 2019');
+  expect(content).toContain('清洁能源科学与技术, 2024');
+});
+
+test('opens and closes Settings dialog via keyboard', async ({ page }) => {
+  await page.goto('');
+  const settingsBtn = page.getByTestId('open-settings-btn');
+  await settingsBtn.click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog.getByLabel('当前后端的 API 密钥')).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('toggles Chinese/English language, updates html lang, and persists', async ({ page }) => {
+  await page.goto('');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+
+  await page.getByTestId('lang-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page).toHaveTitle('Thesis Literature Assistant');
+  await expect(page.getByTestId('try-demo-btn')).toHaveText('Try Demo (No Key Needed)');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { level: 1, name: 'Thesis Literature Assistant' })).toBeVisible();
+
+  // Switch back to Chinese.
+  await page.getByTestId('lang-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await expect(page.getByRole('heading', { level: 1, name: '毕设文献助手' })).toBeVisible();
+});
+
+test('renders cleanly on mobile viewport without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('');
+  await expect(page.getByTestId('bridge-status-chip')).toBeVisible();
+  const homeOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(homeOverflow).toBeLessThanOrEqual(1);
+
+  await page.getByTestId('try-demo-btn').click();
+  await expect(page.getByTestId('paper-card').first()).toBeVisible();
+
+  const demoOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(demoOverflow).toBeLessThanOrEqual(1);
+});

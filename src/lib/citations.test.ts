@@ -32,6 +32,17 @@ describe('citation checks', () => {
     expect(outline.sections[0]?.bullets[0]).not.toContain('[9]');
     expect(outline.invalidNumbers).toEqual([9]);
     expect(outline.usedFallbackText).toBe(false);
+    expect(outline.unsupportedBulletCount).toBe(0);
+
+    const uncited = buildOutline(
+      {
+        title: '提纲',
+        sections: [{ heading: '背景', bullets: ['没有引用的断言 [99]。', '有效引用的断言 [1]。'] }],
+      },
+      1,
+      ['10.1000/abc'],
+    );
+    expect(uncited.unsupportedBulletCount).toBe(1);
   });
 });
 

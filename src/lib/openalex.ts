@@ -1,7 +1,15 @@
+import { requestText } from './network';
 import { reconstructAbstract } from './abstract';
 import { normalizeDoi } from './ids';
 import { asText, hasCjk, plainText, safeHttpUrl } from './text';
 import type { AuthorName, Paper, SearchParams, SortKey } from '../types';
+
+export function normalizeOpenAlexQuery(raw: string): string {
+  return raw
+    .replace(/[“”"]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 export function openAlexFilter(params: Pick<SearchParams, 'yearFrom' | 'yearTo' | 'minCitations' | 'oaOnly'>): string {
   const parts = [`publication_year:${params.yearFrom}-${params.yearTo}`];
@@ -16,38 +24,54 @@ export function openAlexSort(sort: SortKey): string {
   return 'relevance_score:desc';
 }
 
+const OPENALEX_SELECT_FIELDS = [
+  'id',
+  'doi',
+  'display_name',
+  'authorships',
+  'publication_year',
+  'primary_location',
+  'best_oa_location',
+  'locations',
+  'cited_by_count',
+  'abstract_inverted_index',
+  'open_access',
+  'biblio',
+  'type',
+  'language',
+].join(',');
+
 export function buildOpenAlexUrl(params: SearchParams): string {
   const url = new URL('https://api.openalex.org/works');
-  url.searchParams.set('search', params.query);
+  url.searchParams.set('search', normalizeOpenAlexQuery(params.query));
   url.searchParams.set('filter', openAlexFilter(params));
   url.searchParams.set('sort', openAlexSort(params.sort));
   url.searchParams.set('per-page', String(params.perPage));
   url.searchParams.set('page', String(params.page));
-  url.searchParams.set(
-    'select',
-    [
-      'id',
-      'doi',
-      'display_name',
-      'authorships',
-      'publication_year',
-      'primary_location',
-      'locations',
-      'cited_by_count',
-      'abstract_inverted_index',
-      'open_access',
-      'biblio',
-      'type',
-      'language',
-    ].join(','),
-  );
+  url.searchParams.set('select', OPENALEX_SELECT_FIELDS);
   if (params.mailto) url.searchParams.set('mailto', params.mailto);
+  return url.toString();
+}
+
+/**
+ * OpenAlex API tutorials batch DOI filter URL (`filter=doi:https://doi.org/...|...`, up to 50 DOIs per request).
+ */
+export function buildOpenAlexDoiBatchUrl(dois: readonly string[], mailto = ''): string | null {
+  const clean = [...new Set(dois.map((doi) => normalizeDoi(doi)).filter((doi): doi is string => Boolean(doi)))].slice(0, 50);
+  if (clean.length === 0) return null;
+  const url = new URL('https://api.openalex.org/works');
+  url.searchParams.set('filter', `doi:${clean.map((doi) => `https://doi.org/${doi}`).join('|')}`);
+  url.searchParams.set('per-page', String(clean.length));
+  url.searchParams.set('select', OPENALEX_SELECT_FIELDS);
+  if (mailto.trim()) url.searchParams.set('mailto', mailto.trim());
   return url.toString();
 }
 
 interface OpenAlexLocation {
   raw_source_name?: string | null;
   pdf_url?: string | null;
+  landing_page_url?: string | null;
+  is_oa?: boolean;
   source?: { display_name?: string | null; type?: string | null } | null;
 }
 
@@ -88,6 +112,7 @@ interface OpenAlexWork {
     last_page?: string | null;
   } | null;
   primary_location?: OpenAlexLocation | null;
+  best_oa_location?: OpenAlexLocation | null;
   locations?: OpenAlexLocation[] | null;
   authorships?: Array<{
     author?: { display_name?: string | null } | null;
@@ -111,9 +136,22 @@ function toPaper(work: OpenAlexWork): Paper | null {
     }
   }
   const doi = normalizeDoi(work.doi);
-  const isOpenAccess = work.open_access?.is_oa === true;
+  const isOpenAccess = work.open_access?.is_oa === true || work.best_oa_location?.is_oa === true;
+  const locations = [work.best_oa_location, work.primary_location, ...(work.locations ?? [])];
+  const pdfUrl = isOpenAccess
+    ? locations.flatMap((location) => {
+        const url = location?.is_oa !== false ? safeHttpUrl(location?.pdf_url) : null;
+        return url ? [url] : [];
+      })[0] ?? null
+    : null;
   const oaUrl = isOpenAccess
-    ? safeHttpUrl(work.open_access?.oa_url || work.primary_location?.pdf_url || null)
+    ? safeHttpUrl(
+        work.best_oa_location?.landing_page_url ||
+        work.open_access?.oa_url ||
+        work.best_oa_location?.pdf_url ||
+        work.primary_location?.pdf_url ||
+        null,
+      )
     : null;
   const firstPage = asText(work.biblio?.first_page);
   const lastPage = asText(work.biblio?.last_page);
@@ -128,6 +166,8 @@ function toPaper(work: OpenAlexWork): Paper | null {
     abstract: reconstructAbstract(work.abstract_inverted_index),
     isOpenAccess,
     oaUrl,
+    pdfUrl,
+    recordUrl: safeHttpUrl(work.id),
     volume: asText(work.biblio?.volume),
     issue: asText(work.biblio?.issue),
     pages: pagesOf(firstPage, lastPage),
@@ -137,19 +177,9 @@ function toPaper(work: OpenAlexWork): Paper | null {
   };
 }
 
-async function readResponse(url: string): Promise<{ status: number; body: string }> {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(25000),
-    });
-    return { status: response.status, body: await response.text() };
-  } catch (error) {
-    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error('请求超时', { cause: error });
-    }
-    throw new Error('浏览器未能完成请求（网络中断或跨域被拒绝）', { cause: error });
-  }
+async function readResponse(url: string, signal?: AbortSignal): Promise<{ status: number; body: string }> {
+  const { response, body } = await requestText(url, { headers: { Accept: 'application/json' }, signal });
+  return { status: response.status, body };
 }
 
 function errorDetail(body: string, status: number): string {
@@ -170,12 +200,12 @@ export function parseOpenAlexBody(body: string): Paper[] {
   return data.results.map(toPaper).filter((paper): paper is Paper => paper !== null);
 }
 
-export async function searchOpenAlex(params: SearchParams): Promise<Paper[]> {
-  let response = await readResponse(buildOpenAlexUrl(params));
+export async function searchOpenAlex(params: SearchParams, signal?: AbortSignal): Promise<Paper[]> {
+  let response = await readResponse(buildOpenAlexUrl(params), signal);
   if (response.status === 400 && response.body.toLowerCase().includes('select')) {
     const retry = new URL(buildOpenAlexUrl(params));
     retry.searchParams.delete('select');
-    response = await readResponse(retry.toString());
+    response = await readResponse(retry.toString(), signal);
   }
   if (response.status !== 200) throw new Error(errorDetail(response.body, response.status));
   try {

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useI18n } from '../i18n';
 
 interface DialogProps {
   title: string;
@@ -7,6 +8,7 @@ interface DialogProps {
 }
 
 export function Dialog({ title, onClose, children }: DialogProps) {
+  const { t } = useI18n();
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -60,8 +62,8 @@ export function Dialog({ title, onClose, children }: DialogProps) {
       >
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className="btn ghost" onClick={onClose}>
-            关闭
+          <button type="button" className="btn ghost" onClick={onClose} aria-label={t('dialogClose')}>
+            {t('dialogClose')}
           </button>
         </div>
         {children}

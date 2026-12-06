@@ -1,32 +1,55 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from './components/Button';
+import { DemoBanner } from './components/DemoBanner';
 import { KeywordPanel } from './components/KeywordPanel';
+import { LanguageToggle } from './components/LanguageToggle';
+import { LocalFirstHero } from './components/LocalFirstHero';
 import { Mark } from './components/Mark';
 import { OutlinePanel } from './components/OutlinePanel';
 import { PaperCard } from './components/PaperCard';
+import { PdfPreviewDialog } from './components/PdfPreviewDialog';
+import { PipelineView } from './components/PipelineView';
 import { ReadingListView } from './components/ReadingListView';
+import { ReferenceImports } from './components/ReferenceImports';
+import { ResultsView } from './components/ResultsView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SummaryDialog } from './components/SummaryDialog';
+import { ThemeToggle } from './components/ThemeToggle';
+import { getDemoBundle, getDemoSummary } from './demo';
+import { useBridgeHealth } from './hooks/useBridgeHealth';
+import { useProjects } from './hooks/useProjects';
 import { useReadingList, useSettings } from './hooks/useWorkspace';
+import { useI18n } from './i18n';
 import { formatBibTeX, formatBibTeXList } from './lib/bibtex';
 import type { LiteratureOutline } from './lib/citations';
+import { dedupePapers } from './lib/dedupe';
 import { copyText, downloadText } from './lib/download';
 import { formatGbt7714, formatGbtList } from './lib/gbt7714';
-import { draftOutline, suggestKeywords, summarizePaper } from './lib/grok';
-import { searchPapers } from './lib/search';
+import { draftOutline, suggestKeywords, summarizePaper } from './lib/literatureAi';
+import { PROVIDERS } from './lib/providers';
+import { mergePapers, searchPapers } from './lib/search';
 import { isEmail } from './lib/text';
+import { findOpenAccess } from './lib/unpaywall';
 import type { KeywordSuggestion, Paper, PaperSummary, SortKey, SourceId } from './types';
 
 const EXAMPLES = [
+  'CO2 电催化还原 铜基催化剂',
   '锂离子电池正极材料改性',
   'CO2 capture by amine absorption',
   '渗透汽化膜有机溶剂脱水',
   '微通道反应器连续流合成',
-  '氨合成铁催化剂活性相',
 ];
 
 const PER_PAGE = 12;
 const THIS_YEAR = new Date().getFullYear();
+const VIEWS = [
+  ['pipeline', 'navPipeline'],
+  ['results', 'navResults'],
+  ['search', 'navSearch'],
+  ['library', 'navLibrary'],
+] as const;
+
+type View = (typeof VIEWS)[number][0];
 
 interface OutlinePack {
   outline: LiteratureOutline;
@@ -35,11 +58,17 @@ interface OutlinePack {
 }
 
 export default function App() {
-  const { settings, updateSettings, apiKey, setApiKey, clearKey } = useSettings();
+  const { locale, t } = useI18n();
+  const { settings, updateSettings, apiKey, config, bridgeConfig, setApiKey } = useSettings();
   const reading = useReadingList();
-  const [view, setView] = useState<'search' | 'library'>('search');
+  const [view, setView] = useState<View>('pipeline');
+  const [demoMode, setDemoMode] = useState(false);
+  const bridge = useBridgeHealth(bridgeConfig, demoMode);
+  const projects = useProjects();
+  const libraryImports = reading.items.filter((item) => item.paper.sources.includes('imported')).map((item) => item.paper);
+  const manualRequests = useRef<AbortController | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [topic, setTopic] = useState('');
+  const [topicOverride, setTopic] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [queryTouched, setQueryTouched] = useState(false);
   const [yearFrom, setYearFrom] = useState(THIS_YEAR - 8);
@@ -61,7 +90,11 @@ export default function App() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [papers, setPapers] = useState<Paper[]>([]);
-  const [fetched, setFetched] = useState({ openalex: null as number | null, crossref: null as number | null, semanticscholar: null as number | null });
+  const [fetched, setFetched] = useState({
+    openalex: null as number | null,
+    crossref: null as number | null,
+    semanticscholar: null as number | null,
+  });
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [selected, setSelected] = useState<Map<string, Paper>>(new Map());
@@ -73,6 +106,8 @@ export default function App() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summaries, setSummaries] = useState<Record<string, PaperSummary>>({});
+  const [pdfPreview, setPdfPreview] = useState<{ title: string; url: string } | null>(null);
+  const [oaLookupId, setOaLookupId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [status, setStatus] = useState('');
 
@@ -84,17 +119,93 @@ export default function App() {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeSummary = useCallback(() => setSummaryTarget(null), []);
+  const closePdfPreview = useCallback(() => setPdfPreview(null), []);
+  const demo = demoMode ? getDemoBundle(locale) : null;
+  const topic = topicOverride ?? demo?.topic ?? '';
+  const visibleKeywords = demo?.keywords ?? keywords;
   const savedIds = new Set(reading.items.map((item) => item.id));
   const selectedList = [...selected.values()];
   const exportPapers = selectedList.length > 0 ? selectedList : papers;
   const selectedIds = selectedList.map((paper) => paper.id).join('|');
+
+  function manualSignal() {
+    manualRequests.current ??= new AbortController();
+    return manualRequests.current.signal;
+  }
+
+  function startDemoMode() {
+    const bundle = getDemoBundle(locale);
+    projects.cancel();
+    manualRequests.current?.abort();
+    manualRequests.current = null;
+    setDemoMode(true);
+    setView('search');
+    setTopic(null);
+    setQuery(bundle.query);
+    setQueryTouched(false);
+    setYearFrom(bundle.yearFrom);
+    setYearTo(bundle.yearTo);
+    setMinCitations(0);
+    setOaOnly(false);
+    setSort('relevance');
+    setKeywords(null);
+    setKeywordTopic('');
+    setKeywordError(null);
+    setKeywordLoading(false);
+    setPapers(bundle.papers);
+    setFetched({ openalex: bundle.papers.length, crossref: null, semanticscholar: null });
+    setSearched(true);
+    setSearching(false);
+    setSearchError(null);
+    setWarnings([]);
+    setPage(1);
+    setHasMore(false);
+    setSelected(new Map());
+    setSummaries({});
+    setSummaryTarget(null);
+    setSummary(null);
+    setSummaryError(null);
+    setSummaryLoading(false);
+    setOutlineError(null);
+    setOutlineLoading(false);
+    setOutlinePack(null);
+    setToast(t('toastDemoLoaded'));
+    setStatus(t('toastDemoLoaded'));
+  }
+
+  function exitDemoMode(keepQuery = false) {
+    setDemoMode(false);
+    setTopic(keepQuery ? topic : null);
+    if (!keepQuery) {
+      setQuery('');
+      setQueryTouched(false);
+    }
+    setKeywords(null);
+    setKeywordTopic('');
+    setPapers([]);
+    setSearched(false);
+    setSelected(new Map());
+    setOutlinePack(null);
+    setSummaryTarget(null);
+    setSummary(null);
+    setSummaryError(null);
+    setSummaries({});
+    setToast(t('toastDemoExited'));
+    setStatus(t('toastDemoExited'));
+  }
+
+  function navigate(next: View) {
+    if (demoMode && (next === 'pipeline' || next === 'results')) exitDemoMode();
+    setView(next);
+    window.scrollTo({ top: 0 });
+  }
 
   async function notifyCopy(text: string, ok: string) {
     try {
       await copyText(text);
       setToast(ok);
     } catch {
-      setToast('复制失败，请检查浏览器权限。');
+      setToast(t('errCopyFailed'));
     }
   }
 
@@ -110,34 +221,40 @@ export default function App() {
   }
 
   async function onSuggest() {
+    if (demoMode) {
+      setToast(t('demoNoAiCallNotice'));
+      return;
+    }
     if (!topic.trim()) {
-      setKeywordError('请先填写研究主题。');
+      setKeywordError(t('errNeedTopic'));
       return;
     }
     if (!apiKey.trim()) {
-      setKeywordError('需要 xAI API 密钥。密钥只留在这台浏览器里。');
+      setKeywordError(t('errNeedKey'));
       setSettingsOpen(true);
       return;
     }
     setKeywordLoading(true);
     setKeywordError(null);
+    const signal = manualSignal();
     try {
-      const result = await suggestKeywords({ apiKey, model: settings.model, topic });
+      const result = await suggestKeywords({ config, topic, signal });
+      if (signal.aborted) return;
       setKeywords(result);
       setKeywordTopic(topic.trim());
       if (!queryTouched) setQuery(result.suggestedQuery);
-      setToast('检索词已生成');
+      setToast(t('toastKeywordsReady'));
     } catch (error) {
-      setKeywordError(error instanceof Error ? error.message : '生成检索词失败');
+      if (!signal.aborted) setKeywordError(error instanceof Error ? error.message : t('errSuggestFailed'));
     } finally {
-      setKeywordLoading(false);
+      if (!signal.aborted) setKeywordLoading(false);
     }
   }
 
   async function runSearch(nextPage: number) {
     const q = query.trim() || topic.trim();
     if (!q) {
-      setSearchError('请先填写研究主题或检索词。');
+      setSearchError(t('errNeedTopicOrQuery'));
       return;
     }
     let from = yearFrom;
@@ -154,12 +271,13 @@ export default function App() {
     let mailto = settings.mailto.trim();
     const localWarnings: string[] = [];
     if (mailto && !isEmail(mailto)) {
-      localWarnings.push('设置里的联系邮箱格式不正确，本次没有把它作为 mailto 发给 OpenAlex / Crossref。');
+      localWarnings.push(t('errInvalidMailto'));
       mailto = '';
     }
     setSearching(true);
     setSearchError(null);
     setSearched(true);
+    const signal = manualSignal();
     try {
       const report = await searchPapers({
         query: q,
@@ -172,29 +290,32 @@ export default function App() {
         perPage: PER_PAGE,
         mailto,
         sources,
-      });
+      }, signal);
+      if (signal.aborted) return;
       setPapers(report.papers);
       setWarnings([...localWarnings, ...report.warnings]);
       setFetched(report.fetched);
       setHasMore(report.hasMore);
       const bits = [
-        sources.openalex ? `OpenAlex ${report.fetched.openalex ?? '失败'}` : '',
-        sources.crossref ? `Crossref ${report.fetched.crossref ?? '失败'}` : '',
-        sources.semanticscholar ? `Semantic Scholar ${report.fetched.semanticscholar ?? '失败'}` : '',
+        sources.openalex ? `OpenAlex ${report.fetched.openalex ?? t('statusSourceFailed')}` : '',
+        sources.crossref ? `Crossref ${report.fetched.crossref ?? t('statusSourceFailed')}` : '',
+        sources.semanticscholar ? `Semantic Scholar ${report.fetched.semanticscholar ?? t('statusSourceFailed')}` : '',
       ].filter(Boolean);
-      setStatus(`检索完成。${bits.join('，')}。去重筛选后 ${report.papers.length} 篇。`);
+      setStatus(t('statusSearchDone', { bits: bits.join(', '), count: report.papers.length }));
     } catch (error) {
+      if (signal.aborted) return;
       setPapers([]);
       setWarnings(localWarnings);
-      setSearchError(error instanceof Error ? error.message : '检索失败');
-      setStatus('检索失败');
+      setSearchError(error instanceof Error ? error.message : t('errSearchFailed'));
+      setStatus(t('statusSearchFailed'));
     } finally {
-      setSearching(false);
+      if (!signal.aborted) setSearching(false);
     }
   }
 
   function onSearch(event: FormEvent) {
     event.preventDefault();
+    if (demoMode) exitDemoMode(true);
     setPage(1);
     setSelected(new Map());
     setOutlinePack(null);
@@ -211,32 +332,39 @@ export default function App() {
   }
 
   async function generateOutline(list: Paper[]) {
+    if (demoMode) {
+      setToast(t('demoNoAiCallNotice'));
+      return;
+    }
     const batch = list.slice(0, 12);
     if (batch.length === 0) {
-      setOutlineError('没有可用于提纲的文献。');
+      setOutlineError(t('errNoPapersForOutline'));
       return;
     }
     if (!apiKey.trim()) {
-      setOutlineError('需要 xAI API 密钥。密钥只留在这台浏览器里。');
+      setOutlineError(t('errNeedKey'));
       setSettingsOpen(true);
       return;
     }
-    if (list.length > 12) setToast('一次最多发送 12 篇，已取前 12 篇。');
+    if (list.length > 12) setToast(t('toastBatchLimit'));
     setOutlineLoading(true);
     setOutlineError(null);
+    const signal = manualSignal();
     try {
-      const result = await draftOutline({ apiKey, model: settings.model, topic, papers: batch });
+      const result = await draftOutline({ config, topic, papers: batch, signal });
+      if (signal.aborted) return;
       setOutlinePack({ ...result, signature: batch.map((paper) => paper.id).join('|') });
-      setToast('综述提纲已生成');
+      setToast(t('toastOutlineReady'));
     } catch (error) {
-      setOutlineError(error instanceof Error ? error.message : '生成提纲失败');
+      if (!signal.aborted) setOutlineError(error instanceof Error ? error.message : t('errOutlineFailed'));
     } finally {
-      setOutlineLoading(false);
+      if (!signal.aborted) setOutlineLoading(false);
     }
   }
 
   async function openSummary(paper: Paper, force = false) {
     setSummaryTarget(paper);
+    if (demoMode) return;
     const cached = summaries[paper.id];
     if (cached && !force) {
       setSummary(cached);
@@ -246,29 +374,66 @@ export default function App() {
     }
     if (!apiKey.trim()) {
       setSummary(null);
-      setSummaryError('需要 xAI API 密钥。密钥只留在这台浏览器里，请求只发往 api.x.ai。');
+      setSummaryError(t('errNeedKeySummary'));
       setSettingsOpen(true);
       return;
     }
     setSummary(null);
     setSummaryError(null);
     setSummaryLoading(true);
+    const signal = manualSignal();
     try {
-      const result = await summarizePaper({ apiKey, model: settings.model, topic, paper });
+      const result = await summarizePaper({ config, topic, paper, signal });
+      if (signal.aborted) return;
       setSummary(result);
       setSummaries((prev) => ({ ...prev, [paper.id]: result }));
       if (reading.items.some((item) => item.id === paper.id)) reading.updateItem(paper.id, { summary: result });
     } catch (error) {
-      setSummaryError(error instanceof Error ? error.message : '生成总结失败');
+      if (!signal.aborted) setSummaryError(error instanceof Error ? error.message : t('errSummaryFailed'));
     } finally {
-      setSummaryLoading(false);
+      if (!signal.aborted) setSummaryLoading(false);
     }
   }
 
   function savePapers(list: Paper[], withSummary?: PaperSummary | null) {
     if (list.length === 0) return;
     reading.addPapers(list, withSummary);
-    setToast(list.length === 1 ? '已加入阅读清单' : `已加入 ${list.length} 篇`);
+    setToast(list.length === 1 ? t('toastAddedOne') : t('toastAddedMany', { count: list.length }));
+  }
+
+  async function lookupPaperOa(paper: Paper) {
+    if (!paper.doi || oaLookupId) return;
+    if (!isEmail(settings.mailto)) {
+      setToast(t('paperOaNeedEmail'));
+      setSettingsOpen(true);
+      return;
+    }
+    setOaLookupId(paper.id);
+    try {
+      const found = await findOpenAccess(paper.doi, settings.mailto, manualSignal());
+      if (!found?.isOpenAccess || (!found.pdfUrl && !found.landingUrl)) {
+        setToast(t('paperOaNotFound'));
+        return;
+      }
+      const enriched: Paper = {
+        ...paper,
+        isOpenAccess: true,
+        pdfUrl: found.pdfUrl ?? paper.pdfUrl ?? null,
+        oaUrl: found.landingUrl ?? found.pdfUrl ?? paper.oaUrl,
+      };
+      setPapers((prev) => prev.map((item) => (item.id === paper.id ? enriched : item)));
+      setSelected((prev) => {
+        if (!prev.has(paper.id)) return prev;
+        const next = new Map(prev);
+        next.set(paper.id, enriched);
+        return next;
+      });
+      setToast(t('paperOaFound'));
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : t('paperOaNotFound'));
+    } finally {
+      setOaLookupId(null);
+    }
   }
 
   const sourceLine = [
@@ -276,56 +441,127 @@ export default function App() {
     sources.crossref ? `Crossref ${fetched.crossref ?? '—'}` : '',
     sources.semanticscholar ? `Semantic Scholar ${fetched.semanticscholar ?? '—'}` : '',
   ].filter(Boolean);
+  const visibleSummary = demo && summaryTarget ? getDemoSummary(summaryTarget.id, locale) : summary;
 
   return (
     <div className="page">
       <a className="skip" href="#content">
-        跳到主要内容
+        {t('skipToContent')}
       </a>
       <header className="masthead">
         <div className="wrap mast-row">
           <div className="brand">
             <Mark />
             <div className="brand-text">
-              <p className="kicker">Thesis Literature Assistant</p>
-              <h1>毕设文献助手</h1>
-              <p className="subtitle">给化工本科毕业设计用的文献检索、综述提纲和 GB/T 7714 引用。</p>
+              <p className="kicker">{t('appKicker')}</p>
+              <h1>{t('appTitle')}</h1>
+              <p className="subtitle">{t('appSubtitle')}</p>
             </div>
           </div>
           <div className="mast-actions">
-            <nav className="nav-view" aria-label="视图">
-              <button type="button" aria-current={view === 'search' ? 'page' : undefined} onClick={() => setView('search')}>
-                检索
-              </button>
-              <button type="button" aria-current={view === 'library' ? 'page' : undefined} onClick={() => setView('library')}>
-                阅读清单 <span className="count-pill">{reading.items.length}</span>
-              </button>
+            <nav className="nav-view" aria-label={t('navLabel')}>
+              {VIEWS.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={view === id ? 'page' : undefined}
+                  onClick={() => navigate(id)}
+                  data-testid={`nav-${id}`}
+                >
+                  {t(label)}{id === 'library' && <> <span className="count-pill">{reading.items.length}</span></>}
+                </button>
+              ))}
             </nav>
-            <button type="button" className="btn ghost" onClick={() => setSettingsOpen(true)}>
-              设置
-            </button>
-            <p className="key-state">{apiKey.trim() ? '密钥已填写' : '未填写密钥'}</p>
+            <div className="mast-controls">
+              <LanguageToggle />
+              <ThemeToggle />
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => setSettingsOpen(true)}
+                data-testid="open-settings-btn"
+              >
+                {t('btnSettings')}
+              </button>
+              <p
+                className={
+                  demoMode
+                    ? 'key-state is-demo'
+                    : config.provider === 'bridge' && bridge.status === 'connected'
+                      ? 'key-state is-ok'
+                      : 'key-state'
+                }
+              >
+                {demoMode
+                  ? t('demoActiveBadge')
+                  : config.provider === 'bridge'
+                    ? bridge.status === 'connected'
+                      ? bridge.engine
+                        ? `${t('statusBridgeConnected')} (${bridge.engine})`
+                        : t('statusBridgeConnected')
+                      : bridge.status === 'checking'
+                        ? t('statusBridgeChecking')
+                        : t('statusBridgeDisconnected')
+                    : apiKey.trim()
+                      ? t('keySet')
+                      : t('keyUnset')}
+              </p>
+            </div>
           </div>
         </div>
       </header>
       <main id="content" className="wrap">
-        {view === 'search' ? (
+        {demoMode ? (
+          <DemoBanner onExit={() => exitDemoMode()} onOpenSettings={() => setSettingsOpen(true)} />
+        ) : view === 'pipeline' || (view === 'search' && !searched) ? (
+          <LocalFirstHero
+            bridgeStatus={bridge.status}
+            bridgeEngine={bridge.engine}
+            bridgeHasToken={bridge.hasToken}
+            onRecheckBridge={bridge.recheck}
+            onStartDemo={startDemoMode}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        ) : null}
+        {view === 'pipeline' ? (
+          <PipelineView
+            workspace={projects}
+            config={config}
+            email={settings.mailto}
+            libraryImports={libraryImports}
+            onSettings={() => setSettingsOpen(true)}
+            onImport={() => navigate('library')}
+            onSave={(paper, paperSummary) => savePapers([paper], paperSummary)}
+            onPreviewPdf={(paper, url) => setPdfPreview({ title: paper.title, url })}
+          />
+        ) : view === 'results' ? (
+          <ResultsView
+            key={projects.project?.id ?? 'none'}
+            workspace={projects}
+            config={config}
+            email={settings.mailto}
+            onProject={() => navigate('pipeline')}
+            onSettings={() => setSettingsOpen(true)}
+          />
+        ) : view === 'search' ? (
           <>
             <form className="panel" onSubmit={onSearch}>
-              <p className="panel-kicker">01 · 课题</p>
+              <p className="panel-kicker">{t('panelTopicKicker')}</p>
               <div className="form-grid">
                 <div className="field wide">
-                  <label htmlFor="topic">研究主题</label>
+                  <label htmlFor="topic">{t('topicLabel')}</label>
                   <textarea
                     id="topic"
                     rows={2}
                     value={topic}
-                    placeholder="例如：锂离子电池正极材料改性"
+                    placeholder={t('topicPlaceholder')}
                     onChange={(event) => changeTopic(event.target.value)}
                   />
                 </div>
                 <div className="field wide">
-                  <span id="examples-label">化工课题示例</span>
+                  <span id="examples-label" className="field-label">
+                    {t('examplesLabel')}
+                  </span>
                   <div className="examples" role="group" aria-labelledby="examples-label">
                     {EXAMPLES.map((example) => (
                       <button
@@ -340,34 +576,40 @@ export default function App() {
                   </div>
                 </div>
                 <div className="field wide">
-                  <label htmlFor="query">检索词</label>
+                  <label htmlFor="query">{t('queryLabel')}</label>
                   <input
                     id="query"
                     value={query}
-                    placeholder="留空则使用研究主题。英文关键词通常召回更稳。"
+                    placeholder={t('queryPlaceholder')}
                     onChange={(event) => {
                       setQuery(event.target.value);
                       setQueryTouched(true);
                     }}
                   />
-                  <p className="help">OpenAlex 和 Crossref 用这条检索词。中文课题可以直接搜，也可以先生成英文检索词。</p>
+                  <p className="help">{t('queryHelp')}</p>
                 </div>
               </div>
               <div className="actions">
                 <Button variant="primary" onClick={() => void onSuggest()} disabled={keywordLoading}>
-                  {keywordLoading ? '正在生成检索词…' : '生成检索词'}
+                  {keywordLoading ? t('btnSuggestKeywordsLoading') : t('btnSuggestKeywords')}
                 </Button>
+                {!demoMode ? (
+                  <Button onClick={startDemoMode} data-testid="form-demo-btn">
+                    {t('btnTryDemo')}
+                  </Button>
+                ) : null}
               </div>
               {keywordError ? (
                 <p className="callout bad" role="alert">
                   {keywordError}
                 </p>
               ) : null}
-              {keywords ? (
+              {visibleKeywords ? (
                 <KeywordPanel
-                  suggestion={keywords}
-                  stale={keywordTopic !== topic.trim()}
-                  model={settings.model.trim() || 'grok-4.7'}
+                  suggestion={visibleKeywords}
+                  stale={!demoMode && keywordTopic !== topic.trim()}
+                  model={config.model.trim() || PROVIDERS[config.provider].model}
+                  demoMode={demoMode}
                   onUse={(value) => {
                     setQuery(value);
                     setQueryTouched(true);
@@ -376,10 +618,10 @@ export default function App() {
                 />
               ) : null}
 
-              <p className="panel-kicker">02 · 检索</p>
+              <p className="panel-kicker">{t('panelSearchKicker')}</p>
               <div className="filters">
                 <div className="field">
-                  <label htmlFor="year-from">起始年</label>
+                  <label htmlFor="year-from">{t('yearFrom')}</label>
                   <input
                     id="year-from"
                     type="number"
@@ -394,7 +636,7 @@ export default function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="year-to">结束年</label>
+                  <label htmlFor="year-to">{t('yearTo')}</label>
                   <input
                     id="year-to"
                     type="number"
@@ -409,7 +651,7 @@ export default function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="min-cites">最少被引</label>
+                  <label htmlFor="min-cites">{t('minCitations')}</label>
                   <input
                     id="min-cites"
                     type="number"
@@ -423,17 +665,17 @@ export default function App() {
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="sort">排序</label>
+                  <label htmlFor="sort">{t('sortLabel')}</label>
                   <select id="sort" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
-                    <option value="relevance">相关度</option>
-                    <option value="citations">被引次数</option>
-                    <option value="year">发表年份</option>
+                    <option value="relevance">{t('sortRelevance')}</option>
+                    <option value="citations">{t('sortCitations')}</option>
+                    <option value="year">{t('sortYear')}</option>
                   </select>
                 </div>
                 <div className="source-row">
                   <label className="check">
                     <input type="checkbox" checked={oaOnly} onChange={(event) => setOaOnly(event.target.checked)} />
-                    仅开放获取
+                    {t('oaOnly')}
                   </label>
                   <label className="check">
                     <input
@@ -441,7 +683,7 @@ export default function App() {
                       checked={sources.openalex}
                       onChange={(event) => setSources((prev) => ({ ...prev, openalex: event.target.checked }))}
                     />
-                    OpenAlex（主）
+                    {t('sourceOpenAlex')}
                   </label>
                   <label className="check">
                     <input
@@ -449,7 +691,7 @@ export default function App() {
                       checked={sources.crossref}
                       onChange={(event) => setSources((prev) => ({ ...prev, crossref: event.target.checked }))}
                     />
-                    Crossref
+                    {t('sourceCrossref')}
                   </label>
                   <label className="check">
                     <input
@@ -457,23 +699,33 @@ export default function App() {
                       checked={sources.semanticscholar}
                       onChange={(event) => setSources((prev) => ({ ...prev, semanticscholar: event.target.checked }))}
                     />
-                    Semantic Scholar（可选，常返回 429）
+                    {t('sourceS2')}
                   </label>
                 </div>
               </div>
               <div className="filter-actions">
                 <Button variant="primary" type="submit" disabled={searching}>
-                  {searching ? '正在检索…' : '检索文献'}
+                  {searching ? t('btnSearchLoading') : t('btnSearch')}
                 </Button>
-                <p className="help">每页从每个已选数据库最多取 {PER_PAGE} 条，按 DOI 合并去重。</p>
+                <p className="help">{t('searchHelp', { perPage: PER_PAGE })}</p>
               </div>
             </form>
 
             <div className="workspace">
-              <section className={searching ? 'results is-loading' : 'results'} aria-busy={searching} aria-labelledby="results-title">
+              <section
+                className={searching ? 'results is-loading' : 'results'}
+                aria-busy={searching}
+                aria-labelledby="results-title"
+              >
                 <div className="keyword-head">
-                  <h2 id="results-title">检索结果</h2>
-                  {searched ? <p className="status-line">{sourceLine.join(' · ')} · 本页 {papers.length} 篇</p> : null}
+                  <h2 id="results-title">{t('resultsTitle')}</h2>
+                  {searched ? (
+                    <p className="status-line">
+                      {demoMode
+                        ? t('resultsDemoSummary', { count: papers.length })
+                        : t('resultsSummary', { sources: sourceLine.join(' · '), count: papers.length })}
+                    </p>
+                  ) : null}
                 </div>
                 {searchError ? (
                   <p className="callout bad" role="alert">
@@ -496,14 +748,19 @@ export default function App() {
                 ) : null}
                 {!searched && !searching ? (
                   <div className="empty">
-                    <p>还没有检索结果。</p>
-                    <p className="help">填好课题后按「检索文献」。中文课题可以先生成英文检索词，召回通常更稳。</p>
+                    <p>{t('emptyInitialTitle')}</p>
+                    <p className="help">{t('emptyInitialBody')}</p>
+                    <div className="actions">
+                      <Button variant="primary" onClick={startDemoMode}>
+                        {t('btnTryDemo')}
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
                 {searched && !searching && papers.length === 0 ? (
                   <div className="empty">
-                    <p>没有可展示的文献。</p>
-                    <p className="help">可以放宽年份、把最少被引降到 0，或换一条英文检索词。上面的数据库提示也可能是原因。</p>
+                    <p>{t('emptyNoMatchesTitle')}</p>
+                    <p className="help">{t('emptyNoMatchesBody')}</p>
                   </div>
                 ) : null}
                 {papers.map((paper, index) => (
@@ -513,14 +770,18 @@ export default function App() {
                     index={index + 1}
                     selected={selected.has(paper.id)}
                     saved={savedIds.has(paper.id)}
+                    demoMode={demoMode}
+                    oaLookingUp={oaLookupId === paper.id}
                     onToggle={togglePaper}
                     onSummarize={(item) => void openSummary(item)}
-                    onSave={(item) => savePapers([item], summaries[item.id] ?? null)}
-                    onCopyGbt={(item) => void notifyCopy(formatGbt7714(item), '已复制 GB/T 7714')}
-                    onCopyBib={(item) => void notifyCopy(formatBibTeX(item), '已复制 BibTeX')}
+                    onSave={(item) => savePapers([item], demo?.summaries[item.id] ?? summaries[item.id] ?? null)}
+                    onCopyGbt={(item) => void notifyCopy(formatGbt7714(item), t('toastCopiedGbt'))}
+                    onCopyBib={(item) => void notifyCopy(formatBibTeX(item), t('toastCopiedBib'))}
+                    onPreviewPdf={(item, url) => setPdfPreview({ title: item.title, url })}
+                    onLookupOa={(item) => void lookupPaperOa(item)}
                   />
                 ))}
-                {searched ? (
+                {searched && !demoMode ? (
                   <div className="pager">
                     <Button
                       onClick={() => {
@@ -530,9 +791,9 @@ export default function App() {
                       }}
                       disabled={page <= 1 || searching}
                     >
-                      上一页
+                      {t('pagerPrev')}
                     </Button>
-                    <span>第 {page} 页</span>
+                    <span>{t('pagerPage', { page })}</span>
                     <Button
                       onClick={() => {
                         const next = page + 1;
@@ -541,7 +802,7 @@ export default function App() {
                       }}
                       disabled={!hasMore || searching}
                     >
-                      下一页
+                      {t('pagerNext')}
                     </Button>
                   </div>
                 ) : null}
@@ -549,78 +810,107 @@ export default function App() {
               <OutlinePanel
                 selected={selectedList}
                 pageCount={papers.length}
-                outline={outlinePack?.outline ?? null}
-                outlinePapers={outlinePack?.papers ?? []}
-                stale={outlinePack != null && selectedList.length > 0 && outlinePack.signature !== selectedIds}
+                outline={demo?.outline ?? outlinePack?.outline ?? null}
+                outlinePapers={demo?.papers ?? outlinePack?.papers ?? []}
+                stale={!demoMode && outlinePack != null && selectedList.length > 0 && outlinePack.signature !== selectedIds}
                 loading={outlineLoading}
                 error={outlineError}
+                demoMode={demoMode}
                 onGenerateSelected={() => void generateOutline(selectedList)}
                 onGeneratePage={() => void generateOutline(papers)}
                 onClearSelection={() => setSelected(new Map())}
                 onExportGbt={() => {
                   downloadText('gbt7714-references.txt', formatGbtList(exportPapers), 'text/plain;charset=utf-8');
-                  setToast('已下载 gbt7714-references.txt');
+                  setToast(t('toastDownloadedGbt'));
                 }}
                 onExportBib={() => {
                   downloadText('references.bib', formatBibTeXList(exportPapers), 'application/x-bibtex;charset=utf-8');
-                  setToast('已下载 references.bib');
+                  setToast(t('toastDownloadedBib'));
                 }}
-                onCopyGbt={() => void notifyCopy(formatGbtList(exportPapers), '已复制 GB/T 7714')}
-                onCopyBib={() => void notifyCopy(formatBibTeXList(exportPapers), '已复制 BibTeX')}
+                onCopyGbt={() => void notifyCopy(formatGbtList(exportPapers), t('toastCopiedGbt'))}
+                onCopyBib={() => void notifyCopy(formatBibTeXList(exportPapers), t('toastCopiedBib'))}
                 onSaveSelected={() => savePapers(selectedList)}
                 onNotice={setToast}
               />
             </div>
           </>
         ) : (
-          <ReadingListView
-            items={reading.items}
-            storageError={reading.storageError}
-            onUpdate={reading.updateItem}
-            onRemove={reading.removeItem}
-            onImport={reading.importJson}
-            onExportJson={reading.exportJson}
-            onNotice={setToast}
-          />
+          <>
+            <ReferenceImports
+              email={settings.mailto}
+              projectName={projects.project?.topic}
+              disabled={projects.busy || projects.loading}
+              onImport={(found) => {
+                const marked = found.map((paper): Paper => paper.sources.includes('imported')
+                  ? paper
+                  : { ...paper, sources: [...paper.sources, 'imported'] });
+                const imported = dedupePapers(marked, mergePapers);
+                reading.addPapers(imported);
+                projects.edit((current) => ({
+                  ...current,
+                  imports: dedupePapers([...current.imports, ...imported], mergePapers),
+                }));
+              }}
+            />
+            <ReadingListView
+              items={reading.items}
+              storageError={reading.storageError}
+              onUpdate={reading.updateItem}
+              onRemove={reading.removeItem}
+              onImport={reading.importJson}
+              onExportJson={reading.exportJson}
+              onNotice={setToast}
+            />
+          </>
         )}
         <footer className="footer">
-          <p>
-            文献来自 OpenAlex、Crossref，以及可选的 Semantic Scholar。Grok 生成的检索词、总结和提纲可能有错，写进论文前请核对原文。知网等中文库没有免费接口，覆盖有限。
-          </p>
+          <p>{t('footerDisclaimer')}</p>
         </footer>
       </main>
-      <div className="sr-only" aria-live="polite">
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
         {status}
-        {toast}
+        {toast ? ` ${toast}` : ''}
       </div>
       {toast ? (
-        <div className="toast" role="status">
+        <div className="toast" role="status" aria-live="polite">
           {toast}
         </div>
       ) : null}
       {settingsOpen ? (
         <SettingsDialog
           settings={settings}
-          apiKey={apiKey}
+          config={config}
+          demoMode={demoMode}
+          bridgeStatus={bridge.status}
+          bridgeEngine={bridge.engine}
+          onBridgeStatusChange={bridge.syncStatus}
           onSettings={updateSettings}
           onApiKey={setApiKey}
           onClearKey={() => {
-            clearKey();
-            setToast('已清除密钥');
+            setApiKey('');
+            setToast(t('toastKeyCleared'));
           }}
           onClose={closeSettings}
+        />
+      ) : null}
+      {pdfPreview ? (
+        <PdfPreviewDialog
+          title={pdfPreview.title}
+          url={pdfPreview.url}
+          onClose={closePdfPreview}
         />
       ) : null}
       {summaryTarget ? (
         <SummaryDialog
           paper={summaryTarget}
-          summary={summary}
+          summary={visibleSummary}
           loading={summaryLoading}
-          error={summaryError}
+          error={demo ? (visibleSummary ? null : t('demoSummaryFallbackNotice')) : summaryError}
+          demoMode={demoMode}
           saved={savedIds.has(summaryTarget.id)}
           onClose={closeSummary}
           onRetry={() => void openSummary(summaryTarget, true)}
-          onSave={() => savePapers([summaryTarget], summary)}
+          onSave={() => savePapers([summaryTarget], visibleSummary)}
         />
       ) : null}
     </div>

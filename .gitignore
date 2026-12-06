@@ -7,3 +7,5 @@ dist
 coverage
 .vite
 *.tsbuildinfo
+test-results
+playwright-report

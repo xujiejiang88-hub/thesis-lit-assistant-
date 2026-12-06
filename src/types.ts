@@ -1,5 +1,7 @@
 export type SourceId = 'openalex' | 'crossref' | 'semanticscholar';
 
+export type PaperSource = SourceId | 'imported';
+
 export type SortKey = 'relevance' | 'citations' | 'year';
 
 export interface AuthorName {
@@ -19,12 +21,14 @@ export interface Paper {
   abstract: string;
   isOpenAccess: boolean;
   oaUrl: string | null;
+  pdfUrl?: string | null;
+  recordUrl?: string | null;
   volume: string | null;
   issue: string | null;
   pages: string | null;
   language: string | null;
   type: string | null;
-  sources: SourceId[];
+  sources: PaperSource[];
 }
 
 export interface SearchParams {

@@ -1,0 +1,65 @@
+Thesis Literature Assistant (毕设文献助手)
+Copyright (c) 2026 xujiejiang88-hub
+
+Licensed under the MIT License (see LICENSE), except for the vendored third-party
+files and upstream attributions listed below.
+
+================================================================================
+1. Vendored CSL Stylesheet (CC BY-SA 3.0)
+================================================================================
+
+File: vendor/csl/china-national-standard-gb-t-7714-2015-numeric.csl
+Title: China National Standard GB/T 7714-2015 (numeric, 中文)
+Authors / Contributors: 牛耕田 (buffalo_d@163.com), Zeping Lee (zepinglee@gmail.com)
+Upstream Sources:
+  - Citation Style Language Styles Repository (citation-style-language/styles):
+    https://github.com/citation-style-language/styles
+  - Citation Style Language Project:
+    https://citationstyles.org/
+License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+  https://creativecommons.org/licenses/by-sa/3.0/
+
+This CSL stylesheet is included unmodified with all original <info> metadata and
+rights notices preserved intact. Any redistribution or derivative work of this
+CSL stylesheet itself remains subject to CC BY-SA 3.0.
+
+Additional CSL / Chinese Bibliography Attribution:
+  - zotero-chinese/styles: https://github.com/zotero-chinese/styles
+    License: CC BY-SA 3.0
+    Referenced for Chinese GB/T 7714-2015 bibliography conventions and locale
+    handling. Because citation-js runs standard CSL 1.0 rather than CSL-M
+    extensions, this project uses the standard CSL 1.0 numeric GB/T 7714-2015
+    style from citation-style-language/styles while crediting both
+    zotero-chinese/styles and the Citation Style Language project.
+
+================================================================================
+2. Runtime Open-Source Libraries (installed via npm)
+================================================================================
+
+- citation-js (@citation-js/core, @citation-js/plugin-bibtex,
+  @citation-js/plugin-ris, @citation-js/plugin-csl)
+  https://github.com/citation-js/citation-js — MIT License
+
+- pdf.js (pdfjs-dist)
+  https://github.com/mozilla/pdf.js — Apache License 2.0
+  Used strictly as an optional, lazy-loaded in-browser preview for legal
+  Open Access (OA) PDF URLs only.
+
+- React & React DOM (MIT), Vite (MIT), docx (MIT), fflate (MIT),
+  mammoth (BSD-2-Clause), SheetJS/xlsx (Apache-2.0).
+
+================================================================================
+3. References, Inspiration & Clean-Room Boundaries
+================================================================================
+
+All external projects listed in README.md under
+"借鉴与引用 / References & inspiration" are cited purely as references and
+inspiration. No affiliation, sponsorship, or official endorsement is implied.
+
+Clean-room & legal compliance:
+- No source code was copied from AutoSurveys/AutoSurvey (no LICENSE),
+  zotero/citeproc-js (CPAL-1.0/AGPL-3.0), khoj (AGPL-3.0), oobabooga (AGPL-3.0),
+  or zepinglee/gbt7714-bibtex-style (LPPL-1.3c).
+- No CNKI scraping or paywall bypassing is performed.
+- No third-party trademarks or brand assets (including Grok/xAI logos or marks)
+  are bundled in this repository.

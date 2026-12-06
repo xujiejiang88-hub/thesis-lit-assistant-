@@ -4,6 +4,7 @@ export interface CitationCheck {
   text: string;
   invalidNumbers: number[];
   unknownDois: string[];
+  unsupportedClaims?: string[];
 }
 
 export interface OutlineSection {
@@ -17,10 +18,38 @@ export interface LiteratureOutline {
   invalidNumbers: number[];
   unknownDois: string[];
   usedFallbackText: boolean;
+  unsupportedBulletCount?: number;
 }
 
-function normalizeBrackets(text: string): string {
-  return text.replace(/【(\d{1,3})】/g, '[$1]').replace(/［(\d{1,3})］/g, '[$1]');
+const NUMBER_GROUP = /\[\s*(\d+(?:\s*[,，、;；–—~～-]\s*\d+)*)\s*\](?:\([^\n)]*\))?/g;
+const VALID_BRACKET = /\[(\d+)\]/g;
+
+export function hasValidCitation(text: string, maxCount: number): boolean {
+  if (maxCount <= 0) return false;
+  for (const match of text.matchAll(VALID_BRACKET)) {
+    const num = Number(match[1]);
+    if (Number.isSafeInteger(num) && num >= 1 && num <= maxCount) return true;
+  }
+  return false;
+}
+
+/**
+ * PaperQA / OpenScholar-style claim-level evidence gate:
+ * returns substantive paragraphs that have zero valid [n] citations pointing to the verified paper pool.
+ */
+export function findUnsupportedParagraphs(markdown: string, maxCount: number): string[] {
+  const unsupported: string[] = [];
+  for (const block of markdown.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    const trimmed = block.trim();
+    if (!trimmed) continue;
+    if (/^#{1,6}\s+/.test(trimmed)) continue;
+    const body = trimmed.replace(/^[-*]\s+/, '').trim();
+    if (body.length < 16) continue;
+    if (!hasValidCitation(body, maxCount)) {
+      unsupported.push(body.length > 140 ? `${body.slice(0, 140)}…` : body);
+    }
+  }
+  return unsupported;
 }
 
 export function sanitizeCitations(
@@ -29,18 +58,27 @@ export function sanitizeCitations(
   knownDois: readonly string[],
 ): CitationCheck {
   const invalid = new Set<number>();
-  const replaced = normalizeBrackets(text).replace(/\[(\d{1,3})\]/g, (full, raw: string) => {
-    const num = Number(raw);
-    if (!Number.isInteger(num) || num < 1 || num > count) {
-      invalid.add(num);
-      return '';
+  const normalized = text.replace(/【([\d\s,，、;；–—~～-]+)】|［([\d\s,，、;；–—~～-]+)］/g,
+    (_, a: string | undefined, b: string | undefined) => `[${a ?? b}]`);
+  const replaced = normalized.replace(NUMBER_GROUP, (_, raw: string) => {
+    const valid = new Set<number>();
+    const add = (num: number) => {
+      if (Number.isSafeInteger(num) && num >= 1 && num <= count) valid.add(num);
+      else invalid.add(num);
+    };
+    for (const part of raw.split(/[,，、;；]/)) {
+      const ends = part.split(/[–—~～-]/).map(Number);
+      const start = ends[0] ?? 0;
+      const end = ends[1];
+      if (end === undefined || end < start || end - start > 100) {
+        for (const num of ends) add(num);
+      } else {
+        for (let offset = 0; offset <= end - start; offset += 1) add(start + offset);
+      }
     }
-    return full;
+    return [...valid].map((num) => `[${num}]`).join('');
   });
-  const cleaned = replaced
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/ +([，。,.])/g, '$1')
-    .trim();
+  const cleaned = replaced.replace(/[^\S\n]+([，。,.])/g, '$1').trim();
 
   const known = new Set(
     knownDois.map((doi) => normalizeDoi(doi)).filter((doi): doi is string => Boolean(doi)),
@@ -76,13 +114,22 @@ export function buildOutline(raw: unknown, paperCount: number, knownDois: readon
     title: string,
     sections: OutlineSection[],
     usedFallbackText: boolean,
-  ): LiteratureOutline => ({
-    title,
-    sections,
-    invalidNumbers: [...invalid].sort((left, right) => left - right),
-    unknownDois: [...unknown],
-    usedFallbackText,
-  });
+  ): LiteratureOutline => {
+    let unsupportedBulletCount = 0;
+    for (const section of sections) {
+      for (const bullet of section.bullets) {
+        if (!hasValidCitation(bullet, paperCount)) unsupportedBulletCount += 1;
+      }
+    }
+    return {
+      title,
+      sections,
+      invalidNumbers: [...invalid].sort((left, right) => left - right),
+      unknownDois: [...unknown],
+      usedFallbackText,
+      unsupportedBulletCount,
+    };
+  };
 
   const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
   const sectionsRaw = record && Array.isArray(record.sections) ? record.sections : null;

@@ -1,5 +1,6 @@
+import { requestText } from './network';
 import { normalizeDoi } from './ids';
-import { asText, firstText, hasCjk, plainText } from './text';
+import { asText, firstText, hasCjk, isEmail, plainText, safeHttpUrl } from './text';
 import type { AuthorName, Paper, SearchParams, SortKey } from '../types';
 
 export function crossrefFilter(yearFrom: number, yearTo: number): string {
@@ -87,6 +88,7 @@ function toPaper(work: CrossrefWork): Paper | null {
     abstract: work.abstract ? plainText(work.abstract) : '',
     isOpenAccess: false,
     oaUrl: null,
+    recordUrl: safeHttpUrl(work.URL),
     volume: asText(work.volume),
     issue: asText(work.issue),
     pages: asText(work.page),
@@ -96,19 +98,9 @@ function toPaper(work: CrossrefWork): Paper | null {
   };
 }
 
-async function readResponse(url: string): Promise<{ status: number; body: string }> {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(25000),
-    });
-    return { status: response.status, body: await response.text() };
-  } catch (error) {
-    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error('请求超时', { cause: error });
-    }
-    throw new Error('浏览器未能完成请求（网络中断或跨域被拒绝）', { cause: error });
-  }
+async function readResponse(url: string, signal?: AbortSignal): Promise<{ status: number; body: string }> {
+  const { response, body } = await requestText(url, { headers: { Accept: 'application/json' }, signal });
+  return { status: response.status, body };
 }
 
 export function parseCrossrefBody(body: string): Paper[] {
@@ -118,12 +110,12 @@ export function parseCrossrefBody(body: string): Paper[] {
   return items.map(toPaper).filter((paper): paper is Paper => paper !== null);
 }
 
-export async function searchCrossref(params: SearchParams): Promise<Paper[]> {
-  let response = await readResponse(buildCrossrefUrl(params));
+export async function searchCrossref(params: SearchParams, signal?: AbortSignal): Promise<Paper[]> {
+  let response = await readResponse(buildCrossrefUrl(params), signal);
   if (response.status === 400 && response.body.toLowerCase().includes('select')) {
     const retry = new URL(buildCrossrefUrl(params));
     retry.searchParams.delete('select');
-    response = await readResponse(retry.toString());
+    response = await readResponse(retry.toString(), signal);
   }
   if (response.status === 429) throw new Error('请求过于频繁，请稍后再试');
   if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
@@ -132,4 +124,19 @@ export async function searchCrossref(params: SearchParams): Promise<Paper[]> {
   } catch {
     throw new Error('返回的数据无法解析');
   }
+}
+
+export async function lookupCrossref(doi: string, email: string, signal?: AbortSignal): Promise<Paper> {
+  const url = new URL('https://api.crossref.org/works/' + encodeURIComponent(doi));
+  if (isEmail(email)) url.searchParams.set('mailto', email.trim());
+  const { status, body } = await readResponse(url.toString(), signal);
+  if (status !== 200) throw new Error(status === 404 ? 'Crossref 未收录此 DOI' : `HTTP ${status}`);
+  try {
+    const result = JSON.parse(body) as { message?: CrossrefWork };
+    const paper = result?.message ? toPaper(result.message) : null;
+    if (paper?.doi === doi) return paper;
+  } catch {
+    throw new Error('Crossref 返回的题录无法解析，请稍后重试。');
+  }
+  throw new Error('Crossref 未返回对应的有效题录');
 }

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 本地桥接指南 / Local Bridge Guide
+    url: https://github.com/xujiejiang88-hub/thesis-lit-assistant-/blob/main/docs/bridge.md
+    about: 查看 Codex / Antigravity / Grok 本地桥接配置说明
+  - name: 安全漏洞私密报告 / Security Advisories
+    url: https://github.com/xujiejiang88-hub/thesis-lit-assistant-/security/advisories/new
+    about: 发现安全隐患请勿发公开 Issue，请通过私密通道报告

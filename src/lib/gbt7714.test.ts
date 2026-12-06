@@ -59,7 +59,7 @@ describe('GB/T 7714-2015', () => {
     ).toBe('SMITH J, DOE A, LEE B, et al. Carbon isotope evidence[J]. Nature, 1992, 359(6396): 605-609.');
   });
 
-  it('does not add et al. for exactly three authors and appends a DOI', () => {
+  it('does not add et al. for exactly three authors and appends a DOI with [J/OL]', () => {
     expect(
       formatGbt7714({
         authors: [
@@ -73,7 +73,7 @@ describe('GB/T 7714-2015', () => {
         doi: 'https://doi.org/10.1038/s41586-020-0001-1.',
         type: 'journal-article',
       }),
-    ).toBe('SMITH J, DOE A, LEE B. Title[J]. Nature, 2020. DOI:10.1038/s41586-020-0001-1.');
+    ).toBe('SMITH J, DOE A, LEE B. Title[J/OL]. Nature, 2020. DOI:10.1038/s41586-020-0001-1.');
   });
 
   it('builds initials from a display name and keeps a Chinese author on an English paper', () => {
@@ -87,7 +87,7 @@ describe('GB/T 7714-2015', () => {
         issue: '3',
         pages: '162-193',
       }),
-    ).toBe('LAZANAS A C. Electrochemical impedance[J]. Nature, 2023, 3(3): 162-193.');
+    ).toBe('LAZANAS A Ch. Electrochemical impedance[J]. Nature, 2023, 3(3): 162-193.');
 
     expect(
       formatGbt7714({
@@ -105,7 +105,7 @@ describe('GB/T 7714-2015', () => {
     ).toBe('徐海军, SMITH J, DOE A, et al. English title[J]. Nature, 2020.');
   });
 
-  it('omits missing publication fields and numbers a list', () => {
+  it('formats monographs via vendored CSL and numbers a bilingual list', () => {
     const single = formatGbt7714({
       authors: [{ displayName: 'John Smith', given: 'John', family: 'Smith' }],
       title: '<i>CO2</i> capture',
@@ -115,9 +115,23 @@ describe('GB/T 7714-2015', () => {
       pages: '1 - 5',
       type: 'book',
     });
-    expect(single).toBe('SMITH J. CO2 capture[M]. 2020, 10(2): 1-5.');
-    expect(formatGbtList([{ authors: [{ displayName: '张三' }], title: '题名', year: 2024, language: 'zh' }])).toBe(
-      '[1] 张三. 题名[J]. 2024.',
-    );
+    expect(single).toBe('SMITH J. CO2 capture: Vol. 10[M]. 2020: 1-5.');
+    expect(
+      formatGbtList([
+        { authors: [{ displayName: '张三' }], title: '题名', year: 2024, language: 'zh' },
+        {
+          authors: [
+            { displayName: 'John Smith', given: 'John', family: 'Smith' },
+            { displayName: 'Anne Doe', given: 'Anne', family: 'Doe' },
+            { displayName: 'Bo Lee', given: 'Bo', family: 'Lee' },
+            { displayName: 'Cara Ng', given: 'Cara', family: 'Ng' },
+          ],
+          title: 'English study',
+          venue: 'Science',
+          year: 2025,
+          language: 'en',
+        },
+      ]),
+    ).toBe('[1] 张三. 题名[J]. 2024.\n[2] SMITH J, DOE A, LEE B, et al. English study[J]. Science, 2025.');
   });
 });
