@@ -1,9 +1,9 @@
 export const PROVIDERS = {
+  bridge: { label: '本地桥接（推荐）', baseUrl: 'http://127.0.0.1:8765/v1', model: 'local-cli', vision: false },
   grok: { label: 'Grok（xAI）', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.7', vision: true },
   deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', vision: false },
   kimi: { label: 'Kimi（Moonshot）', baseUrl: 'https://api.moonshot.cn/v1', model: 'kimi-k3.1-pro', vision: true },
   custom: { label: '自定义 OpenAI 兼容接口', baseUrl: '', model: '', vision: false },
-  bridge: { label: '本地桥接（Codex / Antigravity / Grok CLI）', baseUrl: 'http://127.0.0.1:8765/v1', model: 'local-cli', vision: false },
 } as const;
 
 export type Provider = keyof typeof PROVIDERS;

@@ -2,9 +2,9 @@
 
 # Thesis Literature Assistant
 
-给化工专业本科毕业设计用的纯前端文献工作台。在浏览器里检索开放文献、用你自己的 xAI 密钥让 Grok 拟检索词和综述提纲，并导出 GB/T 7714 与 BibTeX。没有后端，密钥不会离开这台浏览器。
+给化工专业本科毕业设计用的文献工作台。用电脑里已登录的 Codex CLI、Antigravity CLI，或通过自定义程序连接 Grok，无需为文献助手额外配置云端密钥。也可用自己的 API 密钥。网页支持开放文献检索、一键综述、成果写作和引用导出。[本地桥接指南](docs/bridge.md)
 
-A static research desk for a chemical-engineering undergraduate thesis. Search open literature in the browser, ask Grok for keywords and a review outline with your own xAI key, and export GB/T 7714 or BibTeX. There is no backend, and the key never leaves the browser.
+A static research desk for a chemical-engineering undergraduate thesis. Generate with your signed-in Codex or Antigravity CLI, or connect Grok through a custom executable. Your own API key is a fallback. Search open literature, draft reviews and results, and export references. [Local bridge guide (Chinese)](docs/bridge.md)
 
 在线演示（需要仓库所有者在 GitHub Pages 里把 Source 设为 GitHub Actions 之后才会打开）：
 
@@ -26,7 +26,7 @@ https://xujiejiang88-hub.github.io/thesis-lit-assistant-/
 
 ![桌面阅读清单：笔记、标签和 GB/T 7714](docs/screenshots/desktop-reading-list.png)
 
-桌面，设置。密钥只保存在浏览器：
+桌面，旧版 API 密钥设置：
 
 ![设置面板：xAI 密钥、模型编号和 mailto](docs/screenshots/desktop-settings.png)
 

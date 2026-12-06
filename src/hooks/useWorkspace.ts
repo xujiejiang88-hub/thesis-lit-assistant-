@@ -8,6 +8,7 @@ import {
   type ParsedReadingList,
   type ReadingItem,
 } from '../lib/readingList';
+import type { Provider } from '../lib/providers';
 import { credentialScope, loadCredentials, loadSettings, saveSettings, type Settings } from '../lib/settings';
 import type { Paper, PaperSummary } from '../types';
 
@@ -16,9 +17,13 @@ export function useSettings() {
   const [credentials, setCredentials] = useState(() => loadCredentials(settings));
   const { provider } = settings;
   const scope = credentialScope(settings);
-  const stored = credentials?.[provider];
-  const apiKey = stored && stored.scope === scope && typeof stored.key === 'string' ? stored.key : '';
+  function keyFor(id: Provider, address: string): string {
+    const stored = credentials?.[id];
+    return stored?.scope === address && typeof stored.key === 'string' ? stored.key : '';
+  }
+  const apiKey = keyFor(provider, scope);
   const config = { ...settings.backends[provider], provider, apiKey };
+  const bridgeKey = keyFor('bridge', credentialScope(settings, 'bridge'));
 
   useEffect(() => {
     saveSettings(settings, credentials);
@@ -27,7 +32,7 @@ export function useSettings() {
   const updateSettings = (patch: Partial<Settings>) => setSettings((prev) => ({ ...prev, ...patch }));
   const setApiKey = (key: string) => setCredentials((prev) => ({ ...prev, [provider]: { scope, key } }));
 
-  return { settings, updateSettings, apiKey, config, setApiKey };
+  return { settings, updateSettings, apiKey, config, setApiKey, bridgeKey };
 }
 
 export function useReadingList() {

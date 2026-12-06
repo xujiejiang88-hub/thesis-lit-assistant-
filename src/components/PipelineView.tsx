@@ -3,7 +3,7 @@ import type { useProjects } from '../hooks/useProjects';
 import { formatGbtList } from '../lib/gbt7714';
 import { runPipeline } from '../lib/pipeline';
 import { invalidateStages, newProject, projectReferences, screenedPapers, SELECT_LIMIT, STAGES, type Project } from '../lib/pipelineModel';
-import type { LlmConfig } from '../lib/providers';
+import { PROVIDERS, type LlmConfig } from '../lib/providers';
 import { verifyReview } from '../lib/review';
 import { safeHttpUrl } from '../lib/text';
 import type { KeywordSuggestion, Paper, PaperSummary } from '../types';
@@ -91,7 +91,7 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
     <section className="panel pipeline-home" aria-labelledby="pipeline-title">
       <div>
         <h2 id="pipeline-title">一键综述</h2>
-        <p className="help">输入课题，从中英文检索到可编辑的综述和参考文献。</p>
+        <p className="help">从中英文检索到可编辑的综述和参考文献 · 当前 AI：{PROVIDERS[config.provider].label}</p>
       </div>
       {projects.length > 0 && <label className="field">历史项目
         <select value={project?.id ?? ''} disabled={busy} onChange={(event) => {
@@ -106,7 +106,7 @@ export function PipelineView({ workspace, config, email, libraryImports, onSetti
       </label>}
       {!project && <form onSubmit={start}>
         <label className="field">论文课题
-          <textarea value={topic} onChange={(event) => setTopic(event.target.value)} required maxLength={1000} rows={2}
+          <textarea className="composer" value={topic} onChange={(event) => setTopic(event.target.value)} required maxLength={1000} rows={2}
             placeholder="例如：不同吸收剂对胺法捕集 CO₂ 的影响" />
         </label>
         <div className="pipeline-options">

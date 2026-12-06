@@ -14,7 +14,7 @@ export type Credentials = Partial<Record<Provider, { scope: string; key: string 
 
 function defaults(): Settings {
   return {
-    provider: 'grok', mailto: '', rememberKey: false,
+    provider: 'bridge', mailto: '', rememberKey: false,
     backends: {
       grok: { ...PROVIDERS.grok }, deepseek: { ...PROVIDERS.deepseek }, kimi: { ...PROVIDERS.kimi },
       custom: { ...PROVIDERS.custom }, bridge: { ...PROVIDERS.bridge },
@@ -27,6 +27,7 @@ export function loadSettings(): Settings {
   try {
     const data = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings> & { model?: string };
     if (data.provider && Object.hasOwn(PROVIDERS, data.provider)) settings.provider = data.provider;
+    else if (typeof data.model === 'string') settings.provider = 'grok';
     settings.mailto = typeof data.mailto === 'string' ? data.mailto : '';
     settings.rememberKey = data.rememberKey === true;
     if (typeof data.model === 'string' && data.model.trim()) settings.backends.grok.model = data.model;

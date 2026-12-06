@@ -8,12 +8,15 @@ import { PROVIDERS } from './lib/providers';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button } from './components/Button';
 import { KeywordPanel } from './components/KeywordPanel';
+import { LocalAiIntro } from './components/LocalAiIntro';
 import { Mark } from './components/Mark';
 import { OutlinePanel } from './components/OutlinePanel';
 import { PaperCard } from './components/PaperCard';
 import { ReadingListView } from './components/ReadingListView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { SummaryDialog } from './components/SummaryDialog';
+import { useBridgeHealth } from './hooks/useBridgeHealth';
+import { useTheme, type Theme } from './hooks/useTheme';
 import { useReadingList, useSettings } from './hooks/useWorkspace';
 import { formatBibTeX, formatBibTeXList } from './lib/bibtex';
 import type { LiteratureOutline } from './lib/citations';
@@ -42,7 +45,9 @@ interface OutlinePack {
 }
 
 export default function App() {
-  const { settings, updateSettings, apiKey, config, setApiKey } = useSettings();
+  const { settings, updateSettings, apiKey, config, setApiKey, bridgeKey } = useSettings();
+  const bridge = useBridgeHealth(settings.backends.bridge.baseUrl, bridgeKey);
+  const { theme, changeTheme } = useTheme();
   const reading = useReadingList();
   const [view, setView] = useState<'pipeline' | 'results' | 'search' | 'library'>('pipeline');
   const projects = useProjects();
@@ -93,6 +98,17 @@ export default function App() {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
   const closeSummary = useCallback(() => setSummaryTarget(null), []);
+
+  function openBridgeSettings() {
+    updateSettings({ provider: 'bridge' });
+    setSettingsOpen(true);
+  }
+
+  function openCloudSettings() {
+    if (config.provider === 'bridge') updateSettings({ provider: 'grok' });
+    setSettingsOpen(true);
+  }
+
   const savedIds = new Set(reading.items.map((item) => item.id));
   const selectedList = [...selected.values()];
   const exportPapers = selectedList.length > 0 ? selectedList : papers;
@@ -295,11 +311,7 @@ export default function App() {
         <div className="wrap mast-row">
           <div className="brand">
             <Mark />
-            <div className="brand-text">
-              <p className="kicker">Thesis Literature Assistant</p>
-              <h1>毕设文献助手</h1>
-              <p className="subtitle">论文检索、文献综述与成果写作</p>
-            </div>
+            <h1>毕设文献助手</h1>
           </div>
           <div className="mast-actions">
             <nav className="nav-view" aria-label="工作区">
@@ -312,25 +324,33 @@ export default function App() {
                 阅读清单 <span className="count-pill">{reading.items.length}</span>
               </button>
             </nav>
-            <button type="button" className="btn ghost" onClick={() => setSettingsOpen(true)}>
-              设置
-            </button>
-            <p className="key-state">{apiKey.trim() ? '密钥已填写' : '未填写密钥'}</p>
+            <div className="mast-controls">
+              <label className="theme-control">外观
+                <select value={theme} onChange={(event) => changeTheme(event.target.value as Theme)}>
+                  <option value="system">跟随系统</option>
+                  <option value="light">浅色</option>
+                  <option value="dark">深色</option>
+                </select>
+              </label>
+              <Button onClick={() => setSettingsOpen(true)}>设置</Button>
+            </div>
           </div>
         </div>
       </header>
       <main id="content" className="wrap">
         {view === 'pipeline' ? (
-          <PipelineView workspace={projects} config={config} email={settings.mailto} libraryImports={libraryImports}
-            onSettings={() => setSettingsOpen(true)} onImport={() => setView('library')}
-            onSave={(paper, paperSummary) => savePapers([paper], paperSummary)} />
+          <>
+            <LocalAiIntro health={bridge} onSettings={openBridgeSettings} onCloudSettings={openCloudSettings} />
+            <PipelineView workspace={projects} config={config} email={settings.mailto} libraryImports={libraryImports}
+              onSettings={() => setSettingsOpen(true)} onImport={() => setView('library')}
+              onSave={(paper, paperSummary) => savePapers([paper], paperSummary)} />
+          </>
         ) : view === 'results' ? (
           <ResultsView key={projects.project?.id ?? 'none'} workspace={projects} config={config} email={settings.mailto}
             onProject={() => setView('pipeline')} onSettings={() => setSettingsOpen(true)} />
         ) : view === 'search' ? (
           <>
             <form className="panel" onSubmit={onSearch}>
-              <p className="panel-kicker">01 · 课题</p>
               <div className="form-grid">
                 <div className="field wide">
                   <label htmlFor="topic">研究主题</label>
@@ -394,7 +414,6 @@ export default function App() {
                 />
               ) : null}
 
-              <p className="panel-kicker">02 · 检索</p>
               <div className="filters">
                 <div className="field">
                   <label htmlFor="year-from">起始年</label>
@@ -631,6 +650,7 @@ export default function App() {
         <SettingsDialog
           settings={settings}
           config={config}
+          bridge={bridge}
           onSettings={updateSettings}
           onApiKey={setApiKey}
           onClose={closeSettings}
