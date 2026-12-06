@@ -2,7 +2,7 @@ export type SourceId = 'openalex' | 'crossref' | 'semanticscholar';
 
 export type PaperSource = SourceId | 'imported';
 
-export type SortKey = 'relevance' | 'citations' | 'year';
+export type SortKey = 'relevance' | 'citations' | 'year' | 'year_asc';
 
 export interface AuthorName {
   displayName: string;
@@ -56,7 +56,21 @@ export interface PaperSummary {
   question: string;
   method: string;
   findings: string;
+  limitations?: string;
   relevance: string;
   noAbstract: boolean;
   caveat: string | null;
+}
+
+export interface DeepNote {
+  question: string;
+  method: string;
+  findings: string;
+  limitations: string;
+  relevance: string;
+  evidenceSource: 'abstract' | 'abstract+oa' | 'title-only';
+  caveat: string | null;
+  citedNumbers?: number[];
+  updatedAt: string;
+  userEdited?: boolean;
 }

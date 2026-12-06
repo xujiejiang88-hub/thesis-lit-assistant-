@@ -42,7 +42,16 @@ function credential(config: LlmConfig): string {
 
 const OPTIONAL_PARAMS = ['response_format', 'reasoning_effort', 'thinking'] as const;
 
-export async function complete(
+export function describeActiveBackend(config: Pick<LlmConfig, 'provider' | 'model'>, bridgeEngine?: string | null): string {
+  if (config.provider === 'bridge') {
+    return bridgeEngine ? `本地桥接（${bridgeEngine}）` : '本地桥接';
+  }
+  const label = PROVIDERS[config.provider].label;
+  const model = backendModel(config);
+  return model ? `${label} · ${model}` : label;
+}
+
+async function completeOnce(
   config: LlmConfig, messages: LlmMessage[], maxTokens: number, signal?: AbortSignal, json = true,
 ): Promise<string> {
   signal?.throwIfAborted();
@@ -117,6 +126,28 @@ export async function complete(
     }
     if (!output.trim()) throw new LlmOutputError('模型没有返回正文。请重试或更换模型。');
     return key.length >= 8 ? output.split(key).join('[已隐藏]') : output;
+  }
+}
+
+export async function complete(
+  config: LlmConfig, messages: LlmMessage[], maxTokens: number, signal?: AbortSignal, json = true,
+): Promise<string> {
+  try {
+    return await completeOnce(config, messages, maxTokens, signal, json);
+  } catch (error) {
+    if (
+      !signal?.aborted &&
+      config.provider === 'bridge' &&
+      !(error instanceof LlmOutputError) &&
+      config.fallbackConfig &&
+      config.fallbackConfig.provider !== 'bridge' &&
+      config.fallbackConfig.apiKey.trim()
+    ) {
+      const reason = error instanceof Error ? error.message : '本地桥接暂不可用';
+      config.onFallback?.({ from: 'bridge', to: config.fallbackConfig.provider, reason });
+      return completeOnce(config.fallbackConfig, messages, maxTokens, signal, json);
+    }
+    throw error;
   }
 }
 

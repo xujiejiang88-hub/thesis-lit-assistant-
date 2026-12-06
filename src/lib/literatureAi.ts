@@ -1,6 +1,7 @@
 import { askJson, complete, LlmOutputError } from './llm';
 import { clip, extractJson, objectOf, stringList } from './llmJson';
 import type { LlmConfig } from './providers';
+import { composeStageInstruction, type PromptSettings } from './prompts';
 import { buildOutline, type LiteratureOutline } from './citations';
 import type { KeywordSuggestion, Paper, PaperSummary } from '../types';
 
@@ -10,11 +11,20 @@ export async function suggestKeywords(options: {
   config: LlmConfig;
   signal?: AbortSignal;
   topic: string;
+  prompts?: PromptSettings;
+  steering?: string;
 }): Promise<KeywordSuggestion> {
   const topic = options.topic.trim().slice(0, 1000);
+  const instruction = composeStageInstruction({
+    coreContract:
+      '你是毕业论文的文献检索助手。课题可能是中文或英文。只根据课题生成检索词，不要编造具体论文。字段为 englishKeywords（5到8个英文关键词或短语）、chineseKeywords（5到8个中文关键词或短语）、booleanQueryEn（适合 Web of Science 或 Scopus 的英文布尔检索式，使用 AND、OR、括号和引号）、booleanQueryZh（适合知网的中文检索式）、suggestedQuery（一条适合 OpenAlex 的简短英文关键词，不要堆砌布尔符号）。',
+    stage: 'keywords',
+    prompts: options.prompts,
+    steering: options.steering,
+  });
   const parsed = await askJson(
     options.config,
-    '你是毕业论文的文献检索助手。课题可能是中文或英文。只根据课题生成检索词，不要编造具体论文。字段为 englishKeywords（5到8个英文关键词或短语）、chineseKeywords（5到8个中文关键词或短语）、booleanQueryEn（适合 Web of Science 或 Scopus 的英文布尔检索式，使用 AND、OR、括号和引号）、booleanQueryZh（适合知网的中文检索式）、suggestedQuery（一条适合 OpenAlex 的简短英文关键词，不要堆砌布尔符号）。',
+    instruction,
     { 课题: topic },
     2500,
     options.signal,
@@ -40,17 +50,25 @@ export async function summarizePaper(options: {
   signal?: AbortSignal;
   topic: string;
   paper: Paper;
+  prompts?: PromptSettings;
+  steering?: string;
 }): Promise<PaperSummary> {
   const paper = options.paper;
   const noAbstract = paper.abstract.trim().length === 0;
   const authors = paper.authors.map((author) => author.displayName).slice(0, 8).join(', ') || '不详';
+  const systemContent = composeStageInstruction({
+    coreContract:
+      '你是毕业论文写作助手。只能使用用户给出的题录和摘要，禁止补充摘要里没有的实验数据、样品配比或性能数字。如果摘要为空，必须把 noAbstract 设为 true，并且不要把题名扩写成具体结论。用简体中文输出一个 JSON 对象，字段为 question、method、findings、limitations、relevance、noAbstract。摘要没写的方法、发现或局限性，分别写“摘要未说明”“摘要未提供研究发现”和“摘要未说明局限性”。',
+    stage: 'summary',
+    prompts: options.prompts,
+    steering: options.steering,
+  });
   const text = await complete(
     options.config,
     [
       {
         role: 'system',
-        content:
-          '你是毕业论文写作助手。只能使用用户给出的题录和摘要，禁止补充摘要里没有的实验数据、样品配比或性能数字。如果摘要为空，必须把 noAbstract 设为 true，并且不要把题名扩写成具体结论。用简体中文输出一个 JSON 对象，字段为 question、method、findings、relevance、noAbstract。摘要没写的方法或发现，分别写“摘要未说明”和“摘要未提供研究发现”。',
+        content: systemContent,
       },
       {
         role: 'user',
@@ -68,7 +86,7 @@ export async function summarizePaper(options: {
         ].join('\n'),
       },
     ],
-    2000,
+    2200,
     options.signal,
   );
   const parsed = objectOf(extractJson(text));
@@ -76,6 +94,7 @@ export async function summarizePaper(options: {
     question: clip(parsed.question, 600) || '模型没有给出研究问题。',
     method: noAbstract ? '摘要未说明' : clip(parsed.method, 800) || '模型没有给出方法。',
     findings: noAbstract ? '摘要未提供研究发现' : clip(parsed.findings, 900) || '模型没有给出发现。',
+    limitations: noAbstract ? '摘要未说明局限性' : clip(parsed.limitations, 700) || '摘要未说明局限性',
     relevance: clip(parsed.relevance, 700) || '模型没有说明与课题的关系。',
     noAbstract,
     caveat: noAbstract ? NO_ABSTRACT_CAVEAT : null,
@@ -103,16 +122,25 @@ export async function draftOutline(options: {
   signal?: AbortSignal;
   topic: string;
   papers: Paper[];
+  prompts?: PromptSettings;
+  steering?: string;
 }): Promise<{ outline: LiteratureOutline; papers: Paper[] }> {
   const papers = options.papers.slice(0, 12);
   if (papers.length === 0) throw new Error('没有可用于提纲的文献。');
+  const systemContent = composeStageInstruction({
+    coreContract:
+      '你是毕业论文的文献综述助手。用户给出的论文是唯一允许引用的文献，编号从 1 开始连续排列。只能引用这些编号。禁止发明论文、作者、DOI、期刊或数据。不要输出参考文献表，程序会根据真实记录生成。文中引用必须写成 [1] 这种半角方括号编号。若某篇没有摘要，不要替它编写具体实验结果。提纲像本科文献综述：背景、材料或工艺路线、关键影响因素、现有不足、与本课题的关系。只输出 JSON：{"title":"","sections":[{"heading":"","bullets":["要点 [1]"]}]}。',
+    stage: 'review',
+    prompts: options.prompts,
+    steering: options.steering,
+    includeUserPrompt: true,
+  });
   const text = await complete(
     options.config,
     [
       {
         role: 'system',
-        content:
-          '你是毕业论文的文献综述助手。用户给出的论文是唯一允许引用的文献，编号从 1 开始连续排列。只能引用这些编号。禁止发明论文、作者、DOI、期刊或数据。不要输出参考文献表，程序会根据真实记录生成。文中引用必须写成 [1] 这种半角方括号编号。若某篇没有摘要，不要替它编写具体实验结果。提纲像本科文献综述：背景、材料或工艺路线、关键影响因素、现有不足、与本课题的关系。只输出 JSON：{"title":"","sections":[{"heading":"","bullets":["要点 [1]"]}]}。',
+        content: systemContent,
       },
       {
         role: 'user',

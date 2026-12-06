@@ -1,5 +1,6 @@
 import { useI18n } from '../i18n';
 import { copyText } from '../lib/download';
+import { cnkiSearchUrl, googleScholarSearchUrl } from '../lib/externalLinks';
 import type { KeywordSuggestion } from '../types';
 import { Button } from './Button';
 
@@ -24,6 +25,9 @@ export function KeywordPanel({ suggestion, stale, model, demoMode = false, onUse
       onNotice(t('errCopyFailed'));
     }
   }
+
+  const scholarQuery = suggestion.suggestedQuery || suggestion.englishKeywords.slice(0, 4).join(' ');
+  const cnkiQuery = suggestion.chineseKeywords.slice(0, 4).join(' ') || suggestion.suggestedQuery;
 
   return (
     <div className="keywords">
@@ -67,7 +71,26 @@ export function KeywordPanel({ suggestion, stale, model, demoMode = false, onUse
         <Button variant="primary" onClick={() => onUse(suggestion.suggestedQuery)} disabled={!suggestion.suggestedQuery}>
           {t('keywordsUseSuggested')}
         </Button>
+        <a
+          className="btn ghost"
+          href={googleScholarSearchUrl(scholarQuery)}
+          target="_blank"
+          rel="noreferrer"
+          data-testid="keyword-open-scholar"
+        >
+          {t('btnOpenGoogleScholar')}
+        </a>
+        <a
+          className="btn ghost"
+          href={cnkiSearchUrl(cnkiQuery)}
+          target="_blank"
+          rel="noreferrer"
+          data-testid="keyword-open-cnki"
+        >
+          {t('btnOpenCnki')}
+        </a>
       </div>
+      <p className="help external-note">{t('externalSearchNote')}</p>
     </div>
   );
 }

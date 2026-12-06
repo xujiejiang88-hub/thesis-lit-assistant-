@@ -67,6 +67,10 @@ export interface Backend {
 export interface LlmConfig extends Backend {
   provider: Provider;
   apiKey: string;
+  /** Optional cloud fallback used automatically if local bridge fails mid-run without dropping edits. */
+  fallbackConfig?: LlmConfig | null;
+  /** Optional plain-language callback fired when local bridge falls back to cloud. */
+  onFallback?: (info: { from: Provider; to: Provider; reason: string }) => void;
 }
 
 const PROVIDER_MODEL_PREFIXES: Record<Provider, readonly string[]> = {

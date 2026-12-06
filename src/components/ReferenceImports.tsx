@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { useI18n } from '../i18n';
 import { parseDoiList, resolveDois } from '../lib/doiList';
+import { cnkiSearchUrl, googleScholarSearchUrl } from '../lib/externalLinks';
 import { decodeReferenceText, parseEndNoteXml, parseTaggedReferences } from '../lib/referenceImport';
 import type { Paper } from '../types';
 import { Button } from './Button';
@@ -8,11 +9,12 @@ import { Button } from './Button';
 interface Props {
   email: string;
   projectName?: string;
+  currentQuery?: string;
   disabled: boolean;
   onImport: (papers: Paper[]) => void;
 }
 
-export function ReferenceImports({ email, projectName, disabled, onImport }: Props) {
+export function ReferenceImports({ email, projectName, currentQuery = '', disabled, onImport }: Props) {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [progress, setProgress] = useState('');
@@ -88,14 +90,44 @@ export function ReferenceImports({ email, projectName, disabled, onImport }: Pro
     }
   }
 
+  const lookupQuery = currentQuery.trim() || projectName?.trim() || '';
+
   return (
-    <section className="panel pipeline-details" aria-labelledby="import-title">
+    <section className="panel pipeline-details" aria-labelledby="import-title" data-testid="reference-imports-panel">
       <div>
+        <p className="panel-kicker">BIB / RIS / ENDNOTE / CNKI / DOI</p>
         <h2 id="import-title">{t('importTitle')}</h2>
         <p className="help">{projectName ? t('importProjectHelp', { name: projectName }) : t('importDefaultHelp')}</p>
       </div>
-      <label className="field">
-        {t('importFileLabel')}
+
+      <div className="import-guide-box">
+        <h4>{t('importGuideTitle')}</h4>
+        <p className="help">{t('importGuideSteps')}</p>
+        <div className="actions">
+          <a
+            className="btn ghost"
+            href={cnkiSearchUrl(lookupQuery)}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="import-open-cnki"
+          >
+            {t('btnOpenCnki')}
+          </a>
+          <a
+            className="btn ghost"
+            href={googleScholarSearchUrl(lookupQuery)}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="import-open-scholar"
+          >
+            {t('btnOpenGoogleScholar')}
+          </a>
+        </div>
+        <p className="help external-note">{t('externalSearchNote')}</p>
+      </div>
+
+      <label className="field import-dropzone">
+        <span>{t('importFileLabel')}</span>
         <input
           type="file"
           accept=".bib,.ris,.enw,.xml,.net,.txt"
@@ -109,10 +141,16 @@ export function ReferenceImports({ email, projectName, disabled, onImport }: Pro
       </label>
       <label className="field">
         {t('importTextLabel')}
-        <textarea value={text} disabled={disabled || loading} rows={4} onChange={(event) => setText(event.target.value)} />
+        <textarea
+          value={text}
+          disabled={disabled || loading}
+          rows={4}
+          placeholder="10.1021/acs.chemrev.8b00705&#10;或粘贴 BibTeX / RIS / EndNote / 知网导出题录…"
+          onChange={(event) => setText(event.target.value)}
+        />
       </label>
       <div className="actions">
-        <Button disabled={disabled || loading || !text.trim()} onClick={() => void resolve()}>
+        <Button variant="primary" disabled={disabled || loading || !text.trim()} onClick={() => void resolve()}>
           {t('importBtnResolveDoi')}
         </Button>
         <Button

@@ -21,6 +21,7 @@ export function openAlexFilter(params: Pick<SearchParams, 'yearFrom' | 'yearTo' 
 export function openAlexSort(sort: SortKey): string {
   if (sort === 'citations') return 'cited_by_count:desc';
   if (sort === 'year') return 'publication_year:desc';
+  if (sort === 'year_asc') return 'publication_year:asc';
   return 'relevance_score:desc';
 }
 
@@ -167,7 +168,7 @@ function toPaper(work: OpenAlexWork): Paper | null {
     isOpenAccess,
     oaUrl,
     pdfUrl,
-    recordUrl: safeHttpUrl(work.id),
+    recordUrl: safeHttpUrl(work.primary_location?.landing_page_url) ?? safeHttpUrl(work.id),
     volume: asText(work.biblio?.volume),
     issue: asText(work.biblio?.issue),
     pages: pagesOf(firstPage, lastPage),
