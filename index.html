@@ -3,14 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#0e5c4a" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="毕设文献助手" />
     <meta
       name="description"
-      content="面向化工本科毕业设计的文献检索、中英文检索词、综述提纲与 GB/T 7714 引用助手。"
+      content="用你电脑里已经装好的 AI 做文献检索、综述提纲与 GB/T 7714 引用。支持本地桥接与零密钥演示。"
     />
     <title>毕设文献助手</title>
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
   </head>
   <body>
     <div id="root"></div>
