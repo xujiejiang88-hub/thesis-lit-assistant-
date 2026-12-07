@@ -305,32 +305,30 @@ export function buildDefaultSlides(
     }
   }
 
-  if (figures.length > 0) {
-    const primaryFig = figures[0]!;
+  for (const figure of figures.slice(0, 6)) {
     slides.push({
-      id: `slide-fig-${primaryFig.id}`,
-      title: `${primaryFig.number} · ${primaryFig.title}`,
+      id: `slide-fig-${figure.id}`,
+      title: `${figure.number} · ${figure.title}`,
       bullets: [
-        primaryFig.caption,
-        `数据/图片来源：${primaryFig.sourceFile}`,
+        figure.caption,
+        `数据/图片来源：${figure.sourceFile}`,
       ],
       speakerNotes: '结合图表说明关键趋势、对比条件与实验边界。',
-      figureId: primaryFig.id,
+      figureId: figure.id,
       layout: 'visual',
     });
   }
 
-  if (tables.length > 0) {
-    const primaryTable = tables[0]!;
+  for (const table of tables.slice(0, 4)) {
     slides.push({
-      id: `slide-tbl-${primaryTable.id}`,
-      title: `${primaryTable.number} · ${primaryTable.title}`,
+      id: `slide-tbl-${table.id}`,
+      title: `${table.number} · ${table.title}`,
       bullets: [
-        `包含 ${primaryTable.headers.length} 列 × ${primaryTable.rows.length} 行真实数据`,
-        primaryTable.note,
+        `包含 ${table.headers.length} 列 × ${table.rows.length} 行真实数据`,
+        table.note,
       ],
       speakerNotes: '重点解读表格中的关键指标差异与统计/实验范围。',
-      tableId: primaryTable.id,
+      tableId: table.id,
       layout: 'visual',
     });
   }

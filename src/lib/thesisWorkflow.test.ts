@@ -1,7 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Paper } from '../types';
-import { newProject, type Project } from './pipelineModel';
+import { capAutoScreening, newProject, SELECT_LIMIT, type Project, type Screening } from './pipelineModel';
 import { exportSlidesPptx } from './pptxExport';
 import { jaccardSimilarity, runDeterministicQualityReview } from './qualityReview';
 import { runThesisWorkflow } from './thesisWorkflow';
@@ -97,6 +97,38 @@ function makeSeededProject(): Project {
   return project;
 }
 
+describe('screening inclusion cap', () => {
+  it('does not let a second search keep every previously selected paper and add more', () => {
+    const previous: Screening[] = Array.from({ length: SELECT_LIMIT }, (_, index) => ({
+      paperId: `old-${index}`,
+      score: 80 - index,
+      reason: '上一轮已纳入',
+      selected: true,
+    }));
+    const incoming: Screening[] = Array.from({ length: 5 }, (_, index) => ({
+      paperId: `new-${index}`,
+      score: 95 - index,
+      reason: '新检索到的高相关文献',
+      selected: false,
+    }));
+    const pinned: Screening = {
+      paperId: 'pinned',
+      score: 40,
+      reason: '用户手动保留',
+      selected: true,
+      userOverride: true,
+    };
+    const capped = capAutoScreening([pinned], [...previous, ...incoming]);
+    const selected = capped.filter((row) => row.selected);
+    expect(selected).toHaveLength(SELECT_LIMIT);
+    expect(selected.map((row) => row.paperId)).toContain('pinned');
+    expect(selected.map((row) => row.paperId)).toEqual(
+      expect.arrayContaining(['new-0', 'new-1', 'new-2', 'new-3', 'new-4']),
+    );
+    expect(selected.filter((row) => row.paperId.startsWith('old-'))).toHaveLength(SELECT_LIMIT - 1 - 5);
+  });
+});
+
 describe('6-stage thesis workflow, honest quality review, PPTX, dual exports, and skill validator', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('supports source priority reordering, [AI推荐] application, skipping stages, and dirty-edit protection', () => {
@@ -155,6 +187,20 @@ describe('6-stage thesis workflow, honest quality review, PPTX, dual exports, an
 
     const slides = buildDefaultSlides(project, tables, figures);
     expect(slides.length).toBeGreaterThanOrEqual(3);
+    expect(slides.filter((slide) => slide.figureId).map((slide) => slide.figureId)).toEqual([figures[0]?.id]);
+    expect(slides.filter((slide) => slide.tableId)).toHaveLength(1);
+
+    const secondFigure = { ...figures[0]!, id: 'fig-chart-extra', number: '图 2', title: '电流密度对比' };
+    const secondTable = { ...tables[0]!, id: 'tbl-extra', number: '表 2', title: '重复实验' };
+    const multi = buildDefaultSlides(project, [tables[0]!, secondTable], [figures[0]!, secondFigure]);
+    expect(multi.filter((slide) => slide.figureId).map((slide) => slide.figureId)).toEqual([
+      figures[0]?.id,
+      secondFigure.id,
+    ]);
+    expect(multi.filter((slide) => slide.tableId).map((slide) => slide.tableId)).toEqual([
+      tables[0]?.id,
+      secondTable.id,
+    ]);
 
     const pptxBlob = await exportSlidesPptx({
       title: project.topic,

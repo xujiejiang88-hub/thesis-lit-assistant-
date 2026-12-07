@@ -3,7 +3,7 @@ import { describeActiveBackend, LlmOutputError } from './llm';
 import { suggestKeywords } from './literatureAi';
 import { batches, delay } from './network';
 import { draftReview, rankBatch, summarizeBatch } from './pipelineAi';
-import { getOverrides, screenedPapers, SELECT_LIMIT, STAGES, type Project } from './pipelineModel';
+import { capAutoScreening, getOverrides, screenedPapers, SELECT_LIMIT, STAGES, type Project } from './pipelineModel';
 import type { LlmConfig } from './providers';
 import type { PromptSettings } from './prompts';
 import { verifyReview } from './review';
@@ -183,17 +183,7 @@ export async function runPipeline(
           const autoRows = [...savedRows.values()]
             .filter((entry) => !overriddenIds.has(entry.paperId))
             .sort((a, b) => b.score - a.score);
-          const usedSlots = overridden.filter((entry) => entry.selected).length;
-          let remainingSlots = Math.max(0, SELECT_LIMIT - usedSlots);
-          const merged = [
-            ...overridden,
-            ...autoRows.map((entry) => {
-              const autoSelect = entry.score >= 65 && remainingSlots > 0;
-              if (autoSelect) remainingSlots -= 1;
-              return { ...entry, selected: entry.selected || autoSelect };
-            }),
-          ];
-          await commit({ screening: merged, activeAction: '' });
+          await commit({ screening: capAutoScreening(overridden, autoRows, SELECT_LIMIT), activeAction: '' });
         } else {
           const ranked = [...savedRows.values()].sort((a, b) => b.score - a.score);
           await commit({

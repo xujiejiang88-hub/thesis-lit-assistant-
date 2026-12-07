@@ -5,7 +5,7 @@ import { askJson, describeActiveBackend, LlmOutputError } from './llm';
 import { clip, objectOf, stringList } from './llmJson';
 import { batches, delay } from './network';
 import { rankBatch } from './pipelineAi';
-import { getOverrides, projectReferences, screenedPapers, SELECT_LIMIT, type Project } from './pipelineModel';
+import { capAutoScreening, getOverrides, projectReferences, screenedPapers, SELECT_LIMIT, type Project } from './pipelineModel';
 import { composeStageInstruction, type PromptSettings } from './prompts';
 import type { LlmConfig } from './providers';
 import { runAiQualityReview, runDeterministicQualityReview } from './qualityReview';
@@ -475,18 +475,10 @@ export async function runThesisWorkflow(
           .filter((r) => r.userOverride && candidates.some((c) => c.id === r.paperId))
           .map((r) => existingMap.get(r.paperId)!);
         const overriddenIds = new Set(overriddenRows.map((r) => r.paperId));
-        const autoRows = [...existingMap.values()]
-          .filter((r) => !overriddenIds.has(r.paperId) && candidates.some((c) => c.id === r.paperId))
-          .sort((a, b) => b.score - a.score);
-        let remainingSlots = Math.max(0, SELECT_LIMIT - overriddenRows.filter((r) => r.selected).length);
-        const mergedScreening = [
-          ...overriddenRows,
-          ...autoRows.map((row) => {
-            const pick = row.score >= 65 && remainingSlots > 0;
-            if (pick) remainingSlots -= 1;
-            return { ...row, selected: row.selected || pick };
-          }),
-        ];
+        const autoRows = [...existingMap.values()].filter(
+          (r) => !overriddenIds.has(r.paperId) && candidates.some((c) => c.id === r.paperId),
+        );
+        const mergedScreening = capAutoScreening(overriddenRows, autoRows, SELECT_LIMIT);
 
         // 4) Optional Unpaywall OA lookup when polite email is configured
         let oaMap = { ...project.oa };
