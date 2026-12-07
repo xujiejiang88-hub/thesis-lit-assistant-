@@ -6,6 +6,28 @@ import { createDefaultWorkflow, type ThesisWorkflowState } from './workflowModel
 export const STAGES = ['检索词', '多库检索', '相关性筛选', '结构化总结', '综述与引文核验', '开放获取', '导出准备'] as const;
 export const SELECT_LIMIT = 20;
 
+/**
+ * Keeps manually overridden rows, then fills the remaining inclusion slots
+ * from automatic rows (highest score first). A row that is already marked
+ * selected still consumes a slot, so a second search cannot push the
+ * included set past SELECT_LIMIT.
+ */
+export function capAutoScreening(
+  overridden: readonly Screening[],
+  autoRows: readonly Screening[],
+  limit = SELECT_LIMIT,
+): Screening[] {
+  let remaining = Math.max(0, limit - overridden.filter((row) => row.selected).length);
+  const capped = [...autoRows]
+    .sort((left, right) => right.score - left.score)
+    .map((row) => {
+      const selected = remaining > 0 && (row.selected || row.score >= 65);
+      if (selected) remaining -= 1;
+      return { ...row, selected };
+    });
+  return [...overridden, ...capped];
+}
+
 export interface Screening {
   paperId: string;
   score: number;
