@@ -141,6 +141,42 @@ test('demo mode renders real CO2 papers, outline, and summary with zero external
   expect(aiRequests).toEqual([]);
 });
 
+test('step workflow opens search for editing instead of skipping it', async ({ page }) => {
+  const searched: string[] = [];
+  page.on('request', (request) => {
+    const url = request.url();
+    if (url.includes('api.openalex.org') || url.includes('api.crossref.org')) searched.push(url);
+  });
+
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('锂离子电池正极材料改性');
+  await page.getByTestId('pipeline-start-btn').click();
+
+  const searchPanel = page.getByTestId('stage-panel-1');
+  await expect(searchPanel).toBeVisible();
+  await expect(page.getByTestId('stage-panel-0')).toHaveCount(0);
+  await expect(page.getByTestId('search-query-fallback')).toContainText('锂离子电池正极材料改性');
+  await expect(page.getByTestId('search-query-hint')).toBeVisible();
+  await expect(page.getByTestId('pipeline-primary-run-btn')).toContainText('运行本步');
+  await expect(page.getByTestId('pipeline-primary-run-btn')).toContainText('多源文献检索');
+  await expect(page.getByTestId('stage-approve-btn-1')).toHaveAttribute('data-action', 'run');
+  expect(searched).toEqual([]);
+
+  await page.getByTestId('search-fill-query-btn').click();
+  await expect(page.getByTestId('pipeline-queries-textarea')).toHaveValue('锂离子电池正极材料改性');
+  await page.getByTestId('pipeline-queries-textarea').fill('lithium-ion cathode coating');
+  await expect(page.getByTestId('search-query-fallback')).toHaveCount(0);
+
+  await page.getByTestId('workflow-step-ingest').click();
+  await expect(page.getByTestId('stage-panel-0')).toBeVisible();
+  await expect(page.getByTestId('stage-approve-btn-0')).toHaveAttribute('data-action', 'approve');
+  await expect(page.getByTestId('pipeline-primary-run-btn')).toContainText('继续下一阶段');
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(searchPanel).toBeVisible();
+  await expect(page.getByTestId('pipeline-queries-textarea')).toHaveValue('lithium-ion cathode coating');
+  expect(searched).toEqual([]);
+});
+
 test('pipeline and results views create a project and support zh/en switching', async ({ page }) => {
   await page.goto('');
   await page.getByTestId('pipeline-topic-input').fill('CO2 电催化还原 铜基催化剂');

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- After stage 1 of the 6-stage thesis workflow pauses, the next screen is literature search. An unfinished stage’s main button runs that stage instead of marking it done, and an empty query box shows the exact OpenAlex / Crossref fallback before anything is searched.
+
 ### Added
 
 - **Key-free demo mode (`src/demo/`)**: Bundled 7 real OpenAlex papers on electrocatalytic CO2 reduction on copper-based catalysts (`CO2 电催化还原 铜基催化剂`) along with clearly labeled sample keywords, summaries, and a literature-review outline. Zero external AI network requests are made in demo mode.

@@ -17,6 +17,7 @@ import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMater
 import {
   buildHeuristicSearchRecommendation,
   ensureWorkflow,
+  plannedSearchQueries,
   WORKFLOW_STAGES,
   workflowStageIndex,
   type AiSearchRecommendation,
@@ -371,8 +372,8 @@ export async function runThesisWorkflow(
           await commit({ keywords, queries });
         }
         if (!queries.length) {
-          queries = [project.topic.trim()].filter(Boolean);
-          await commit({ queries });
+          queries = plannedSearchQueries(project);
+          if (queries.length) await commit({ queries });
         }
 
         // 2) Run remote multi-source search + merge imported papers in user priority order
@@ -382,7 +383,7 @@ export async function runThesisWorkflow(
         let searchWarnings = forced ? [] : [...project.searchWarnings];
 
         if (hasRemote) {
-          const pendingQueries = queries.slice(0, 4).filter((q) => !searchedQueries.includes(q));
+          const pendingQueries = queries.slice(0, 6).filter((q) => !searchedQueries.includes(q));
           for (const [idx, q] of pendingQueries.entries()) {
             signal.throwIfAborted();
             await announce(
@@ -419,7 +420,7 @@ export async function runThesisWorkflow(
                   : allPapers,
               searchedQueries,
               searchWarnings,
-              progress: `已检索 ${searchedQueries.length}/${queries.slice(0, 4).length} 条 · 共 ${allPapers.length} 篇`,
+              progress: `已检索 ${searchedQueries.length}/${queries.slice(0, 6).length} 条 · 共 ${allPapers.length} 篇`,
             });
             if (idx < pendingQueries.length - 1) await delay(800, signal);
           }
