@@ -392,6 +392,20 @@ test('deep-reads a mocked OA PDF and an uploaded PDF without calling an AI', asy
   await expect(page.getByTestId('stage-panel-1')).toBeVisible();
   await page.getByTestId('pipeline-primary-run-btn').click();
   await expect(page.getByTestId('deep-read-paper')).toContainText('Oxide-derived copper for ethylene');
+  const panelAfterList = await page.evaluate(() => {
+    const list = document.querySelector('[data-testid="workflow-paper-list"]');
+    const panel = document.querySelector('[data-testid="deep-read-panel"]');
+    const links = document.querySelector('[data-testid="workflow-open-scholar"]');
+    if (!list || !panel || !links) return false;
+    const listBeforePanel = (list.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const linksBeforeList = (links.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    return listBeforePanel && linksBeforeList;
+  });
+  expect(panelAfterList).toBe(true);
+  await page.getByTestId('workflow-paper-list').locator('input[type="checkbox"]').first().uncheck();
+  await expect(page.getByTestId('deep-read-panel')).toContainText('先在上方勾选要引用的文献');
+  await page.getByTestId('workflow-paper-list').locator('input[type="checkbox"]').first().check();
+  await expect(page.getByTestId('deep-read-paper')).toBeVisible();
 
   await page.getByTestId('deep-read-toggle').check();
   await page.getByTestId('deep-read-run').click();

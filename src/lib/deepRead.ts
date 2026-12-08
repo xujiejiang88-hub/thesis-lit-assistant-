@@ -8,7 +8,8 @@ import {
   spreadPageSentences,
   verifyLocatedClaims,
 } from './deepReadPlan';
-import { candidatePdfUrls, discoverOaPdfUrl, fetchLegalPdf } from './fullText';
+import { candidatePdfUrls, discoverOaPdfUrl, fetchLegalPdf, isLegalAutomaticPdfUrl } from './fullText';
+import { getUploadedPdf } from './projectDb';
 import { complete, type LlmPart } from './llm';
 import { clip, extractJson, objectOf, stringList } from './llmJson';
 import { extractPdf, renderPdfPageJpeg, type PdfPageText } from './pdfExtract';
@@ -20,6 +21,8 @@ export { verifyLocatedClaims };
 export interface FigureImage {
   dataUrl: string;
   caption: string;
+  /** Rendered PDF pages are `page`. Files the user attached are `upload`. */
+  source?: 'page' | 'upload';
 }
 
 export interface PreparedReading {
@@ -48,6 +51,29 @@ export function cachePdfBytes(paperId: string, bytes: Uint8Array): void {
   pdfByteCache.set(paperId, bytes.slice());
 }
 
+export function clearCachedPdfBytes(paperId?: string): void {
+  if (paperId) pdfByteCache.delete(paperId);
+  else pdfByteCache.clear();
+}
+
+/** Prompt label for one image part. Rendered PDF pages stay page images; only user files say 用户上传的图. */
+export function imagePromptLabel(image: FigureImage): string {
+  const rendered = image.caption.match(/page image \(model-read\) p\.(\d+)/i);
+  if (image.source === 'page' || rendered) {
+    const page = rendered?.[1] ?? image.caption.match(/p\.(\d+)/i)?.[1];
+    return page ? `页面图片 p.${page}` : `页面图片：${image.caption || '未标注页码'}`;
+  }
+  return `用户上传的图：${image.caption || '无图注'}`;
+}
+
+export function readingPageScope(read: Pick<DeepRead, 'pagesRead' | 'pageCount' | 'truncated'>): string {
+  const readCount = read.pagesRead ?? read.pageCount ?? 0;
+  const total = read.pageCount ?? readCount;
+  if (!readCount) return '';
+  if (read.truncated && total > readCount) return `已处理 ${readCount}/${total} 页，后面的页未读`;
+  return `${readCount} 页`;
+}
+
 export interface ReadProgress {
   page: number;
   pageCount: number;
@@ -65,8 +91,10 @@ export function quotableFromReads(reads: Record<string, DeepRead> | undefined): 
 
 export function readingSummary(read: DeepRead | undefined): string {
   if (!read) return '未做深度阅读，下游只应使用题录与摘要。';
-  if (read.basis === 'full-text+figures') return `已读全文并处理图表（${read.sourceLabel}）。`;
-  if (read.basis === 'full-text') return `已读合法全文节选（${read.sourceLabel}），未发送图片。`;
+  const scope = readingPageScope(read);
+  const pages = scope ? `（${scope}）` : '';
+  if (read.basis === 'full-text+figures') return `已读全文并处理图表${pages}（${read.sourceLabel}）。`;
+  if (read.basis === 'full-text') return `已读全文${pages}（${read.sourceLabel}），未发送图片。`;
   if (read.basis === 'abstract') return '只有摘要，没有读到全文。';
   return '只有题名，不能当作研究发现。';
 }
@@ -107,32 +135,87 @@ export function buildDeterministicDeepRead(paper: Paper, prepared: PreparedReadi
     missingFullText: prepared.missingFullText,
     oaPdfUrl: prepared.oaPdfUrl,
     landingUrl: prepared.landingUrl,
-    caveat: caveatFor(prepared, false, false, vision),
+    truncated: prepared.truncated,
+    caveat: caveatFor(prepared, false, false, vision, 6, [], false),
     updatedAt: now,
   };
 }
 
-function caveatFor(prepared: PreparedReading, usedModel: boolean, imagesSent: boolean, vision: boolean): string {
-  const head = usedModel ? '模型只依据已读文本和已发送的页面图片' : '未调用模型，下面是从文字层抽出的原句';
+function caveatFor(
+  prepared: PreparedReading,
+  usedModel: boolean,
+  imagesSent: boolean,
+  vision: boolean,
+  maxImages: number,
+  sentPages: readonly number[],
+  uploadsSent: boolean,
+): string {
+  const head = !usedModel
+    ? '未调用模型，下面是从文字层抽出的原句'
+    : imagesSent
+      ? '模型只依据已读文本和已发送的页面图片'
+      : '模型只依据已读文字层';
   const coverage = prepared.pages.length
-    ? `已处理 ${prepared.pages.length}${prepared.pageCount ? `/${prepared.pageCount}` : ''} 页${prepared.truncated ? '（达到页数上限，后面的页未读）' : ''}，分成 ${chunkPages(prepared.pages, prepared.figurePages).length} 段。`
+    ? `已处理 ${prepared.pages.length}${prepared.pageCount ? `/${prepared.pageCount}` : ''} 页${prepared.truncated ? '（达到页数上限，后面的页未读）' : ''}，分成 ${chunkPages(prepared.pages, [...prepared.scannedPages, ...prepared.figurePages]).length} 段。`
     : '';
-  const images = imageCaveat(prepared, vision, imagesSent);
-  if (prepared.basis === 'abstract') {
-    return `${head}。这篇没有读到合法全文，分析只基于摘要。${prepared.fetchNote ?? ''} ${images}`.trim();
+  const images = imageCaveat(prepared, vision, imagesSent, usedModel, maxImages, sentPages, uploadsSent);
+  const note = prepared.fetchNote && !images.includes(prepared.fetchNote) ? `${prepared.fetchNote} ` : '';
+  if (prepared.basis === 'abstract' || prepared.basis === 'title-only') {
+    if (prepared.basis === 'title-only') return '只有题名，已禁止把题名扩写成方法、数据或结论。';
+    return `${head}。这篇没有读到合法全文，分析只基于摘要。${note}${images}`.trim();
   }
-  if (prepared.basis === 'title-only') return '只有题名，已禁止把题名扩写成方法、数据或结论。';
-  return `${head}。来源：${prepared.sourceLabel}。${coverage}${images}`.trim();
+  return `${head}。来源：${prepared.sourceLabel}。${coverage}${note}${images}`.trim();
 }
 
-function imageCaveat(prepared: PreparedReading, vision: boolean, imagesSent: boolean): string {
+function imageCaveat(
+  prepared: PreparedReading,
+  vision: boolean,
+  imagesSent: boolean,
+  usedModel: boolean,
+  maxImages: number,
+  sentPages: readonly number[],
+  uploadsSent: boolean,
+): string {
   const scanned = pageList(prepared.scannedPages);
   const figures = pageList(prepared.figurePages);
-  if (!scanned && !figures) return '';
-  const which = [scanned ? `扫描页 ${scanned}` : '', figures ? `图表页 ${figures}` : ''].filter(Boolean).join('，');
-  if (imagesSent) return `${which}已渲染成图片发给模型，对应结论标为 page image (model-read)。`;
+  const uploads = prepared.figureNotes.filter((note) => note.page === null).length;
+  if (!scanned && !figures && !uploads) return '';
+  const which = [scanned ? `扫描页 ${scanned}` : '', figures ? `图表页 ${figures}` : '', uploads ? `用户上传的图 ${uploads} 张` : ''].filter(Boolean).join('，');
+  if (imagesSent) {
+    const planned = [...new Set([...prepared.scannedPages, ...prepared.figurePages])];
+    const sent = new Set(sentPages);
+    const missed = planned.filter((page) => !sent.has(page));
+    const sentNote = sentPages.length ? `页面图片 ${pageList(sentPages)} 已发给模型，对应结论标为 page image (model-read)。` : '';
+    const missedNote = missed.length ? `${pageList(missed)} 已列出但没有作为图片发送。` : '';
+    const uploadNote = uploads
+      ? `用户上传的图 ${uploads} 张${uploadsSent ? '已发给模型。' : '已列出但没有作为图片发送。'}`
+      : '';
+    return `${sentNote}${missedNote}${uploadNote}`.trim();
+  }
   if (!vision) return `当前模型不接收图片，${which}未做图像阅读。`;
-  return `这次没有调用模型，${which}还没有做图像阅读。填写密钥并使用支持图片的后端后，会把这些页发给模型。`;
+  if (!usedModel) return `这次没有调用模型，${which}还没有做图像阅读。填写密钥并使用支持图片的后端后，会把这些页发给模型。`;
+  if (maxImages <= 0) return `模型已阅读文字层，但${which}没有作为图片发送，因为图片数量上限是 0。`;
+  if (!prepared.pdfBytes && (prepared.scannedPages.length > 0 || prepared.figurePages.length > 0)) {
+    const because = prepared.fetchNote
+      ?? '没有可渲染的 PDF 字节（开放获取 PDF 未能下载，或上传的文件已不在本地）。请上传 PDF。';
+    return `模型已阅读文字层，但${which}没有作为图片发送。${because}`;
+  }
+  if (prepared.scannedPages.length > 0 || prepared.figurePages.length > 0) {
+    return `模型已阅读文字层，但${which}没有作为图片发送，因为页面渲染没有得到图片。`;
+  }
+  return `模型已阅读文字层，但${which}没有作为图片发送。`;
+}
+
+function legalStoredPdfUrl(stored: StoredFullText | null, paper: Paper): string | null {
+  const fromStored = isLegalAutomaticPdfUrl(stored?.oaPdfUrl);
+  if (fromStored) return fromStored;
+  return candidatePdfUrls(paper)[0] ?? null;
+}
+
+function resolvedSourceKind(stored: StoredFullText | null, direct: string | null, bytesAreUpload: boolean): StoredFullText['sourceKind'] {
+  if (bytesAreUpload || stored?.sourceKind === 'upload') return 'upload';
+  if (direct || stored?.sourceKind === 'oa-pdf') return 'oa-pdf';
+  return 'upload';
 }
 
 export async function prepareReading(options: {
@@ -142,6 +225,9 @@ export async function prepareReading(options: {
   figureImages: readonly FigureImage[];
   limits?: DeepReadLimits;
   signal?: AbortSignal;
+  projectId?: string;
+  /** When true, download a legal OA PDF again if stored text has no bytes and scanned or figure pages need images. */
+  needPageImages?: boolean;
 }): Promise<PreparedReading> {
   const limits = options.limits ?? clampDeepReadLimits(null);
   const landing = safeHttpUrl(options.paper.oaUrl) ?? safeHttpUrl(options.paper.recordUrl);
@@ -150,45 +236,89 @@ export async function prepareReading(options: {
     page: null as number | null,
     sentToModel: false,
   }));
-  const cached = pdfByteCache.get(options.paper.id) ?? null;
-  if (options.stored && (options.stored.text.trim() || options.stored.pages.length) && !cached) {
-    return readingFromStored(options.stored, uploadedNotes, landing, limits);
+  let bytes = pdfByteCache.get(options.paper.id) ?? null;
+  let bytesAreUpload = Boolean(bytes && options.stored?.sourceKind === 'upload');
+  let fetchedUrl: string | null = null;
+  if (!bytes && options.projectId && options.stored?.sourceKind === 'upload') {
+    const loaded = await getUploadedPdf(options.projectId, options.paper.id);
+    if (loaded) {
+      bytes = loaded;
+      bytesAreUpload = true;
+      cachePdfBytes(options.paper.id, loaded);
+    }
+  }
+
+  const storedUsable = Boolean(options.stored && (options.stored.text.trim() || options.stored.pages.length));
+  if (storedUsable && options.stored && !bytes) {
+    const preview = readingFromStored(options.stored, uploadedNotes, landing, limits);
+    const imagesNeeded = Boolean(options.needPageImages)
+      && limits.maxImages > 0
+      && options.stored.sourceKind === 'oa-pdf'
+      && (preview.scannedPages.length > 0 || preview.figurePages.length > 0);
+    const legalUrl = imagesNeeded ? legalStoredPdfUrl(options.stored, options.paper) : null;
+    if (!legalUrl) return preview;
+    try {
+      bytes = await fetchLegalPdf(legalUrl, options.signal);
+      fetchedUrl = legalUrl;
+      cachePdfBytes(options.paper.id, bytes);
+      bytesAreUpload = false;
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
+      return { ...preview, fetchNote: message, pdfBytes: null, basis: 'full-text' };
+    }
   }
 
   let fetchNote = '';
-  const direct = cached ? null : candidatePdfUrls(options.paper)[0] ?? await discoverOaPdfUrl(options.paper, options.email, options.signal);
-  const bytes = cached ?? (direct ? await fetchLegalPdf(direct, options.signal).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
-    fetchNote = /worker|dynamically imported/i.test(message)
-      ? '浏览器没能解析这份 PDF。可以改为上传 PDF，或先按摘要阅读。'
-      : message;
-    return null;
-  }) : null);
-  if (!cached && !direct) fetchNote = '没有发现可自动读取的开放获取 PDF。';
+  const hadBytes = Boolean(bytes);
+  const direct = hadBytes ? null : candidatePdfUrls(options.paper)[0] ?? await discoverOaPdfUrl(options.paper, options.email, options.signal);
+  if (!bytes && direct) {
+    try {
+      bytes = await fetchLegalPdf(direct, options.signal);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
+      fetchNote = /worker|dynamically imported/i.test(message)
+        ? '浏览器没能解析这份 PDF。可以改为上传 PDF，或先按摘要阅读。'
+        : message;
+      bytes = null;
+    }
+  }
+  if (!hadBytes && !direct) fetchNote = fetchNote || '没有发现可自动读取的开放获取 PDF。';
   if (bytes) {
     try {
       cachePdfBytes(options.paper.id, bytes);
       const extracted = await extractPdf(bytes, limits.maxPages);
       if (extracted.pages.length) {
+        const sourceKind = resolvedSourceKind(options.stored, direct, bytesAreUpload);
         const stored: StoredFullText = {
-          sourceKind: cached && options.stored?.sourceKind === 'upload' ? 'upload' : direct ? 'oa-pdf' : options.stored?.sourceKind ?? 'upload',
-          sourceLabel: options.stored?.sourceLabel || (direct ? '开放获取 PDF' : '上传的 PDF'),
+          sourceKind,
+          sourceLabel: options.stored?.sourceLabel || (sourceKind === 'oa-pdf' ? '开放获取 PDF' : '上传的 PDF'),
           text: extracted.text,
           pages: extracted.pages,
           figureCaptions: extracted.captions,
-          oaPdfUrl: direct,
-          landingUrl: landing,
+          oaPdfUrl: sourceKind === 'upload' ? null : (fetchedUrl ?? direct ?? options.stored?.oaPdfUrl ?? null),
+          landingUrl: options.stored?.landingUrl ?? landing,
+          pageCount: extracted.pageCount,
+          truncated: extracted.truncated,
+          imageOpPages: extracted.imageOpPages,
           updatedAt: new Date().toISOString(),
         };
         return readingFromStored(stored, uploadedNotes, landing, limits, bytes, extracted.imageOpPages, extracted.truncated, extracted.pageCount);
       }
       fetchNote = '开放获取 PDF 没有可阅读的页面。';
     } catch (error) {
+      options.signal?.throwIfAborted();
       const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
       fetchNote = /worker|dynamically imported/i.test(message)
         ? '浏览器没能解析这份 PDF。可以改为上传 PDF，或先按摘要阅读。'
         : message;
     }
+  }
+
+  if (storedUsable && options.stored) {
+    const kept = readingFromStored(options.stored, uploadedNotes, landing, limits);
+    return { ...kept, fetchNote: fetchNote || kept.fetchNote };
   }
 
   const abstract = options.paper.abstract.trim();
@@ -219,9 +349,9 @@ function readingFromStored(
   landing: string | null,
   limits: DeepReadLimits,
   pdfBytes: Uint8Array | null = null,
-  imageOpPages: number[] = [],
-  truncated = false,
-  pageCount: number | null = null,
+  imageOpPages: number[] = stored.imageOpPages ?? [],
+  truncated = stored.truncated ?? false,
+  pageCount: number | null = stored.pageCount ?? null,
 ): PreparedReading {
   const pages = stored.pages.slice(0, limits.maxPages);
   const plan = planVisionPages(pages, imageOpPages, limits.maxImages);
@@ -230,18 +360,18 @@ function readingFromStored(
     ...plan.figurePages.map((page) => ({ page, caption: `p.${page} 含图或表` })),
     ...uploadedNotes.map((item) => ({ page: item.page, caption: item.caption })),
   ].slice(0, 12);
-  const hasFigures = plan.figurePages.length > 0 || plan.scannedPages.length > 0 || uploadedNotes.length > 0;
+  const knownTotal = pageCount ?? (stored.pages.length ? Math.max(...stored.pages.map((page) => page.page)) : null);
   return {
-    basis: hasFigures ? 'full-text+figures' : 'full-text',
+    basis: 'full-text',
     sourceKind: stored.sourceKind,
     sourceLabel: stored.sourceLabel,
     text: stored.text.slice(0, 100_000),
     pages,
-    pageCount: pageCount ?? (pages.length ? Math.max(...pages.map((page) => page.page)) : null),
+    pageCount: knownTotal,
     imageOpPages,
     scannedPages: plan.scannedPages,
     figurePages: plan.figurePages,
-    truncated,
+    truncated: Boolean(truncated || stored.pages.length > pages.length),
     pdfBytes,
     figureNotes: captions.map((item) => ({ ...item, sentToModel: false })),
     oaPdfUrl: stored.oaPdfUrl,
@@ -285,8 +415,12 @@ export async function analyzeReading(options: {
       rendered.push({ page, dataUrl });
     }
   }
-  const userImages = vision ? options.figureImages.slice(0, Math.max(0, limits.maxImages - rendered.length)) : [];
-  const imagesSent = rendered.length + userImages.length > 0;
+  const userImages: FigureImage[] = vision
+    ? options.figureImages.slice(0, Math.max(0, limits.maxImages - rendered.length)).map((image) => ({ ...image, source: 'upload' }))
+    : [];
+  const sentPages = rendered.map((image) => image.page);
+  const imagesSent = sentPages.length + userImages.length > 0;
+  const sentCaptions = new Set(userImages.map((image) => image.caption.trim() || '用户上传的图'));
   try {
     const claims = [];
     for (const chunk of chunks) {
@@ -294,10 +428,11 @@ export async function analyzeReading(options: {
       const lastPage = chunk.pages.at(-1)?.page ?? 0;
       options.onProgress?.({ page: lastPage, pageCount, chunk: chunk.index, chunkCount: chunks.length });
       const pageImages = rendered.filter((image) => chunk.imagePages.includes(image.page));
-      const images = [
+      const images: FigureImage[] = [
         ...pageImages.map((image) => ({
           dataUrl: image.dataUrl,
           caption: `page image (model-read) p.${image.page}`,
+          source: 'page' as const,
         })),
         ...(chunk.index === 1 ? userImages : []),
       ];
@@ -314,14 +449,16 @@ export async function analyzeReading(options: {
       : 'unclear';
     const verifiedResults = (Array.isArray(reduced.keyResults) ? reduced.keyResults.map(objectOf) : [])
       .slice(0, 6)
-      .flatMap((row) => verifyLocatedClaims([{ ...row, kind: 'result' }], corpus, renderPages));
+      .flatMap((row) => verifyLocatedClaims([{ ...row, kind: 'result' }], corpus, sentPages));
+    const textBasis = options.prepared.basis === 'full-text' || options.prepared.basis === 'full-text+figures';
     return {
-      basis: imagesSent || options.prepared.figurePages.length || options.prepared.scannedPages.length ? 'full-text+figures' : options.prepared.basis,
+      basis: textBasis ? (imagesSent ? 'full-text+figures' : 'full-text') : options.prepared.basis,
       sourceKind: options.prepared.sourceKind,
       sourceLabel: options.prepared.sourceLabel,
       pageCount: options.prepared.pageCount,
       pagesRead: options.prepared.pages.length,
       chunkCount: chunks.length,
+      truncated: options.prepared.truncated,
       scannedPages: options.prepared.scannedPages,
       figurePages: options.prepared.figurePages,
       methods: clip(reduced.methods, 900) || claims[0]?.text || '已读文本未给出可核验的方法描述。',
@@ -332,13 +469,13 @@ export async function analyzeReading(options: {
       claims,
       figureNotes: options.prepared.figureNotes.map((note) => ({
         ...note,
-        sentToModel: imagesSent && (note.page === null || renderPages.includes(note.page)),
+        sentToModel: note.page === null ? sentCaptions.has(note.caption) : sentPages.includes(note.page),
       })),
       sourceText: options.prepared.missingFullText ? '' : options.prepared.text.slice(0, 100_000),
       missingFullText: options.prepared.missingFullText,
       oaPdfUrl: options.prepared.oaPdfUrl,
       landingUrl: options.prepared.landingUrl,
-      caveat: caveatFor(options.prepared, true, imagesSent, vision),
+      caveat: caveatFor(options.prepared, true, imagesSent, vision, limits.maxImages, sentPages, userImages.length > 0),
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
@@ -385,7 +522,7 @@ async function askReading(
   const parts: LlmPart[] = [{ type: 'text', text: JSON.stringify(payload) }];
   for (const image of images) {
     parts.push(
-      { type: 'text', text: `用户上传的图：${image.caption || '无图注'}` },
+      { type: 'text', text: imagePromptLabel(image) },
       { type: 'image_url', image_url: { url: image.dataUrl } },
     );
   }
@@ -412,6 +549,9 @@ export async function storedFromUpload(fileName: string, data: Uint8Array, maxPa
     figureCaptions: extracted.captions,
     oaPdfUrl: null,
     landingUrl: null,
+    pageCount: extracted.pageCount,
+    truncated: extracted.truncated,
+    imageOpPages: extracted.imageOpPages,
     updatedAt: new Date().toISOString(),
   };
 }

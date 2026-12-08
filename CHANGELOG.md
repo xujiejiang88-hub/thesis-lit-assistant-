@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Deep-read says full text and figures only when page images or uploaded figures were actually sent. The short label states how many pages were processed, and mentions skipped pages only when the page cap truncates the PDF. If stored OA text has no PDF bytes, a legal OA PDF is fetched again when images are needed. Uploaded PDFs stay in IndexedDB and uploaded figures stay on the project, so a later deep-read can still send them.
+
 ### Added
 
 - Deep-read for papers the user chooses to cite. Legal OA PDFs (OpenAlex / Unpaywall / arXiv / PMC) and uploaded PDFs are read in page chunks up to a configurable cap. Scanned pages and figure/table pages are rendered for vision-capable models and labeled `page image (model-read)`; text-only models say those pages were not OCR'd.

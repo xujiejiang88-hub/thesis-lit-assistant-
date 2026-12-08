@@ -145,7 +145,7 @@ A：可以。安装为 PWA 或访问过一次后，Service Worker 会缓存前�
 ### 诚实局限（请务必阅读）
 
 - **无法访问知网全文或付费墙 PDF**：自动全文只来自开放获取 PDF（OpenAlex、Unpaywall、arXiv、PMC）。付费论文需要你自行从图书馆合法下载后上传。本应用不登录知网或谷歌学术，也不绕过付费墙。
-- **AI 输出必须对照原文核验**：没有做深度阅读时，检索词、总结和提纲只基于题录与摘要。深度阅读会在每篇上标明实际读到的范围（摘要 / 合法全文节选 / 图）。节选不是逐页全文，模型仍可能遗漏。写进毕业论文前请按页码核验。
+- **AI 输出必须对照原文核验**：没有做深度阅读时，检索词、总结和提纲只基于题录与摘要。深度阅读会标明实际处理了多少页，以及页面图片是否真的发给了模型。在页数上限以内，程序按页分段读完整篇 PDF；只有文件超过页数上限时，才会写明后面的页未读。模型仍可能遗漏细节。写进毕业论文前请按页码核验。
 - **不保证论文通过查重、盲审或答辩**：本工具只是辅助文献调研与引用格式整理的效率工具，学术判断、文献评述与最终合规责任完全由作者本人承担。
 - **免费开放接口配额限制**：OpenAlex 免费层按网络 IP 共享每日额度；Crossref 礼貌池约 3 req/s；Semantic Scholar 无密钥时易返回 `429`（故默认关闭）。
 - **GB/T 7714 边角情况**：程序按 GB/T 7714-2015 自动格式化期刊 `[J]`、超过 3 位作者用「等 / et al.」、西文姓在前名缩写；但复姓、贵族姓、拼音化中文名及学位论文/标准/专利等特殊文献类型仍建议终稿前人工复核。
@@ -269,7 +269,7 @@ Open **Settings** in the top-right bar to paste an API key:
 ### Honest Limitations
 
 - **No CNKI full text or paywalled PDFs**: Automatic full text is limited to OA PDFs from OpenAlex, Unpaywall, arXiv, and PMC. Paywalled papers can be read only if you upload a PDF you obtained legally. The app never logs in to CNKI or Google Scholar and never bypasses a paywall.
-- **Always verify AI output against original papers**: Without a deep-read, summaries and outlines use metadata and abstracts. A deep-read labels each paper as abstract-only, a legal full-text excerpt, or figures. Excerpts are not the entire PDF, and the model can still miss details. Check the cited page before submitting.
+- **Always verify AI output against original papers**: Without a deep-read, summaries and outlines use metadata and abstracts. A deep-read states how many pages were processed and whether page images were actually sent to the model. Within the page cap, the whole PDF is read in chunks; later pages are described as skipped only when the cap truncates the file. The model can still miss details. Check the cited page before submitting.
 - **No guarantee of thesis acceptance**: This tool assists research workflow and formatting only; scholarly judgment and academic integrity remain the author's responsibility.
 - **Public API rate limits**: OpenAlex shares a free IP-level daily budget; Crossref polite pool is ~3 req/s; Semantic Scholar often returns `429` without a key (off by default).
 

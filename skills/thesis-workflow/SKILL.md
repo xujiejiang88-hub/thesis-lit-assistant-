@@ -103,7 +103,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
 
 ### Stage 3 — Typesetting / Citations / Corrections (Chinese Thesis Structure + GB/T 7714)
 
-- **Input**: Stage 1 normalized materials + Stage 2 verified `sources.json`. When a deep-read exists, prefer its verified excerpts over the abstract and keep its source label (abstract / full text / figures). Papers without a deep-read stay abstract-only.
+- **Input**: Stage 1 normalized materials + Stage 2 verified `sources.json`. When a deep-read exists, prefer its verified text over the abstract and keep its source label: abstract, how many pages were processed, and whether page images were actually sent. Later pages were skipped only when the page cap truncated the file. Papers without a deep-read stay abstract-only.
 - **Work**:
   1. Draft or revise a Chinese thesis-structured manuscript:
      - Title, 中文摘要 (Abstract), 关键词 (Keywords)

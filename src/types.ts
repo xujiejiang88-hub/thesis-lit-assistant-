@@ -99,10 +99,12 @@ export interface DeepRead {
   relationDetail: string;
   claims: LocatedClaim[];
   figureNotes: Array<{ caption: string; page: number | null; sentToModel: boolean }>;
-  /** Excerpt actually read, used to verify quotes. Empty for abstract-only reads. */
+  /** Text of the pages that were processed, used to verify quotes. Empty when only the abstract was read. */
   sourceText: string;
   pagesRead?: number;
   chunkCount?: number;
+  /** True when the page cap stopped the read before the last page of the file. */
+  truncated?: boolean;
   scannedPages?: number[];
   figurePages?: number[];
   missingFullText: boolean;
@@ -113,6 +115,11 @@ export interface DeepRead {
   userEdited?: boolean;
 }
 
+export interface UploadedFigure {
+  dataUrl: string;
+  caption: string;
+}
+
 export interface StoredFullText {
   sourceKind: 'oa-pdf' | 'upload';
   sourceLabel: string;
@@ -121,5 +128,10 @@ export interface StoredFullText {
   figureCaptions: Array<{ page: number | null; caption: string }>;
   oaPdfUrl: string | null;
   landingUrl: string | null;
+  /** Page count of the PDF file, which can be higher than `pages.length` when the cap truncates it. */
+  pageCount?: number | null;
+  truncated?: boolean;
+  /** Pages whose content stream paints an image. Used to plan vision pages without the PDF bytes. */
+  imageOpPages?: number[];
   updatedAt: string;
 }
