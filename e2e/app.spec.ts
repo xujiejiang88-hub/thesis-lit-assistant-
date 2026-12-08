@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import PptxGenJS from 'pptxgenjs';
 import { buildPdfPages, buildSimplePdf } from '../src/lib/simplePdf';
 
 test.beforeEach(async ({ page }) => {
@@ -332,6 +334,73 @@ test('persists the multi-AI preset and lets the author override one stage', asyn
   await expect(page.getByTestId('stage-assigned-ai-ingest')).toContainText('Codex');
   await page.getByTestId('workflow-step-quality').click();
   await expect(page.getByTestId('stage-assigned-ai-quality')).toContainText('Antigravity');
+});
+
+test('sends template references and uploaded styles to AI and exports editable defense slides', async ({ page }) => {
+  const source = new PptxGenJS();
+  source.theme = { headFontFace: 'Georgia', bodyFontFace: 'Arial' };
+  source.addSlide().addText('TEMPLATE BODY MUST STAY LOCAL');
+  const sourceBlob = await source.write({ outputType: 'uint8array' }) as Uint8Array;
+  const templateZip = unzipSync(sourceBlob);
+  const themePath = 'ppt/theme/theme1.xml';
+  const theme = strFromU8(templateZip[themePath]!)
+    .replace(/<a:accent1>.*?<\/a:accent1>/s, '<a:accent1><a:srgbClr val="654B8D"/></a:accent1>')
+    .replace(/(<a:majorFont>.*?)<a:font script="Hans" typeface="[^"]*"\s*\/>/s, '$1<a:font script="Hans" typeface="Noto Serif CJK SC"/>')
+    .replace(/(<a:minorFont>.*?)<a:font script="Hans" typeface="[^"]*"\s*\/>/s, '$1<a:font script="Hans" typeface="Noto Sans CJK SC"/>');
+  templateZip[themePath] = strToU8(theme);
+
+  const requests: Array<Record<string, unknown>> = [];
+  await page.route('http://127.0.0.1:8765/v1/chat/completions', async (route) => {
+    const { messages } = route.request().postDataJSON();
+    requests.push(JSON.parse(messages[1].content));
+    await route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ slides: [
+      { layout: 'cover', title: '铜基催化剂答辩', bullets: ['研究背景'], speakerNotes: '介绍研究问题。' },
+      { layout: 'comparison', title: '研究路线对照', bullets: ['路线甲', '路线乙'], speakerNotes: '解释比较条件。' },
+      { layout: 'takeaway', title: '研究局限', bullets: ['缺少长期稳定性数据'], speakerNotes: '说明后续实验。' },
+    ] }) } }] } });
+  });
+
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+  const settings = page.getByRole('dialog');
+  await settings.getByTestId('switch-to-bridge-btn').click();
+  await settings.getByTestId('settings-credential-input').fill('test-pptx-token');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('pipeline-topic-input').fill('铜基催化剂研究');
+  await page.getByTestId('pipeline-prepare-btn').click();
+  await page.getByTestId('workflow-step-visuals').click();
+  await page.getByTestId('defense-template-select').selectOption('university');
+  await expect(page.getByTestId('defense-template-source')).toHaveAttribute('href', /touying.*university/);
+  await page.getByTestId('generate-defense-ppt').click();
+  await expect(page.getByTestId('workflow-step-visuals')).toHaveAttribute('data-status', 'done');
+  expect(requests[0]?.slideTemplate).toMatchObject({ sourceUrl: expect.stringContaining('examples/university.typ') });
+
+  await page.getByTestId('defense-template-file').setInputFiles({
+    name: '学校答辩模板.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: Buffer.from(zipSync(templateZip)),
+  });
+  await expect(page.getByTestId('defense-template-select')).toHaveValue('uploaded');
+  await page.getByTestId('generate-defense-ppt').click();
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(page.getByTestId('workflow-step-visuals')).toHaveAttribute('data-status', 'done');
+  expect(requests[1]?.slideTemplate).toMatchObject({
+    palette: { accent: '654B8D' }, titleFont: 'Noto Serif CJK SC', bodyFont: 'Noto Sans CJK SC',
+  });
+  expect(JSON.stringify(requests[1])).not.toContain('TEMPLATE BODY MUST STAY LOCAL');
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('download-pptx-btn').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('defense-slides.pptx');
+  const result = unzipSync(await readFile((await download.path())!));
+  const cover = strFromU8(result['ppt/slides/slide1.xml']!);
+  const comparison = strFromU8(result['ppt/slides/slide2.xml']!);
+  expect(cover).toContain('654B8D');
+  expect(cover).toContain('Noto Serif CJK SC');
+  expect(comparison).toContain('路线甲');
+  expect(comparison).toContain('路线乙');
+  expect(strFromU8(result['ppt/notesSlides/notesSlide2.xml']!)).toContain('解释比较条件');
 });
 
 test('supports post-search sort/filter, citation count label (no fake IF), and Scholar/CNKI deep links', async ({ page }) => {

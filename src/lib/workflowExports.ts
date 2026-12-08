@@ -7,6 +7,7 @@ import { getCurrentQualityReview } from './qualityReview';
 import { claimCitation, resultsMarkdown } from './resultsModel';
 import { parseReviewSections, verifyReview } from './review';
 import { formatRis } from './ris';
+import { getSlideTemplate } from './slideTemplates';
 import { THESIS_WRITING_HANDOFF } from './thesisWriting';
 import {
   DEFAULT_QUALITY_ETHICAL_NOTICE,
@@ -400,6 +401,7 @@ export interface AiHandoffPackage {
   tables: Array<{ number: string; title: string; headers: string[]; rowCount: number; sourceFile: string }>;
   figures: Array<{ number: string; title: string; kind: WorkflowFigure['kind']; caption: string; sourceFile: string }>;
   slides: Array<{ title: string; bullets: string[]; layout: WorkflowSlide['layout'] }>;
+  slideTemplate?: ReturnType<typeof getSlideTemplate>;
   leftoverIssues: Array<Pick<QualityIssue, 'category' | 'severity' | 'location' | 'excerpt' | 'detail' | 'honestGuidance'>>;
   continuationPrompt: string;
 }
@@ -409,6 +411,7 @@ export function buildContinuationPrompt(project: Project, leftoverIssues: readon
   const refs = projectReferences(project);
   const body = (wf.thesis?.bodyMarkdown || project.review?.text || '').trim();
   const parsed = body ? parseReviewSections(body) : null;
+  const slideTemplate = getSlideTemplate(wf.slideTemplate);
   const issueLines = leftoverIssues.length
     ? leftoverIssues
         .slice(0, 10)
@@ -428,7 +431,11 @@ export function buildContinuationPrompt(project: Project, leftoverIssues: readon
     `- 已核验真实文献：${refs.length} 篇（编号 [1]–[${refs.length}]，见 ai-handoff.json 的 sources 字段）`,
     ...refs.map((paper, index) => `- [${index + 1}] ${readingSummary(project.deepReads?.[paper.id])}`),
     `- 当前论文大纲：${parsed?.sections.map((s) => s.heading).join(' / ') || '尚未分节'}`,
-    `- 已整理图表：${wf.tables.length} 张三线表、${wf.figures.length} 幅图、${wf.slides.length} 页答辩 PPT 提纲`,
+    `- 已整理图表：${wf.tables.length} 张三线表、${wf.figures.length} 幅图、${wf.slides.length} 页答辩 PPT`,
+    ...(wf.slideTemplate || wf.slides.length ? [
+      `- PPT 模板：${slideTemplate.name}。${slideTemplate.styleBrief}`,
+      ...('sourceUrl' in slideTemplate ? [`- 排版参考链接：${slideTemplate.sourceUrl}`] : []),
+    ] : []),
     '',
     '【尚未处理的诚实质量问题（请优先协助作者完善）】',
     issueLines,
@@ -544,6 +551,7 @@ export function buildAiHandoffJson(project: Project): AiHandoffPackage {
       bullets: s.bullets,
       layout: s.layout,
     })),
+    ...(wf.slideTemplate || wf.slides.length ? { slideTemplate: getSlideTemplate(wf.slideTemplate) } : {}),
     leftoverIssues: leftover.map(({ category, severity, location, excerpt, detail, honestGuidance }) => ({
       category,
       severity,
@@ -646,6 +654,7 @@ export async function buildFormalPackageZip(project: Project): Promise<Blob> {
       slides: wf.slides,
       figures: wf.figures,
       tables: wf.tables,
+      slideTemplate: wf.slideTemplate,
     });
     entries['defense-slides.pptx'] = new Uint8Array(await pptx.arrayBuffer());
   }

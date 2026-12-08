@@ -1,5 +1,6 @@
 import type { SortKey } from '../types';
 import type { Project } from './pipelineModel';
+import type { SlideTemplateSelection } from './slideTemplates';
 
 export const WORKFLOW_STAGES = ['ingest', 'search', 'typeset', 'visuals', 'quality', 'export'] as const;
 
@@ -98,7 +99,7 @@ export interface WorkflowSlide {
   speakerNotes: string;
   figureId?: string;
   tableId?: string;
-  layout: 'cover' | 'bullets' | 'visual' | 'summary';
+  layout: 'cover' | 'bullets' | 'visual' | 'summary' | 'comparison' | 'takeaway';
   userEdited?: boolean;
 }
 
@@ -145,6 +146,7 @@ export interface ThesisWorkflowState {
   tables: WorkflowTable[];
   figures: WorkflowFigure[];
   slides: WorkflowSlide[];
+  slideTemplate?: SlideTemplateSelection;
   quality: QualityReport | null;
 }
 

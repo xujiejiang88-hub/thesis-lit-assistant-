@@ -9,8 +9,9 @@ import { capAutoScreening, getOverrides, projectReferences, screenedPapers, SELE
 import { composeStageInstruction, type PromptSettings } from './prompts';
 import type { LlmConfig } from './providers';
 import { runAiQualityReview, runDeterministicQualityReview } from './qualityReview';
-import { verifyReview } from './review';
+import { parseReviewSections, verifyReview } from './review';
 import { mergePapers, searchPapers } from './search';
+import { getSlideTemplate } from './slideTemplates';
 import { isEmail } from './text';
 import { findOpenAccess } from './unpaywall';
 import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials } from './visuals';
@@ -36,6 +37,7 @@ export interface WorkflowRunOptions {
   shouldPauseAfterStage?: () => boolean;
   forceStages?: ReadonlySet<WorkflowStageId>;
   singleStageOnly?: boolean;
+  generateSlides?: boolean;
   backendLabel?: string;
   aiRouting?: WorkflowAiRouting;
   onAction?: (message: string) => void;
@@ -676,20 +678,24 @@ export async function runThesisWorkflow(
       }
 
       case 'visuals': {
+        const generateSlides = options?.generateSlides === true;
+        if (generateSlides && !hasAi) throw new Error('请在设置中连接本地 AI 或填写 API Key，再生成答辩 PPT。');
         // 1) Always extract real tables & figures deterministically from user materials first
         const preservedTables = forced ? [] : wf.tables.filter((t) => t.userEdited);
         const preservedFigures = forced ? [] : wf.figures.filter((f) => f.userEdited);
-        const preservedSlides = forced ? [] : wf.slides.filter((s) => s.userEdited);
+        const preservedSlides = forced || generateSlides ? [] : wf.slides.filter((s) => s.userEdited);
 
         const autoTables = extractTablesFromMaterials(project.materials).filter(
           (t) => !preservedTables.some((p) => p.id === t.id),
         );
-        const mergedTables = [...preservedTables, ...autoTables];
+        const mergedTables = generateSlides && (wf.tables.length > 0 || wf.stageOverrides.visuals)
+          ? wf.tables : [...preservedTables, ...autoTables];
 
         const autoFigures = extractFiguresFromMaterials(project.materials, mergedTables).filter(
           (f) => !preservedFigures.some((p) => p.id === f.id),
         );
-        const mergedFigures = [...preservedFigures, ...autoFigures];
+        const mergedFigures = generateSlides && (wf.figures.length > 0 || wf.stageOverrides.visuals)
+          ? wf.figures : [...preservedFigures, ...autoFigures];
 
         let mergedSlides: WorkflowSlide[] =
           preservedSlides.length > 0 && !forced
@@ -697,10 +703,12 @@ export async function runThesisWorkflow(
             : buildDefaultSlides(project, mergedTables, mergedFigures);
 
         if (hasAi && (forced || preservedSlides.length === 0)) {
-          await announce(`正在通过 ${backend} 优化图表说明与生成答辩 PPT 提纲（不编造任何实验数据）…`);
+          await announce(`正在通过 ${backend} 编写答辩内容并按模板设计每页 PPT…`);
+          const slideTemplate = getSlideTemplate(wf.slideTemplate);
+          const manuscript = parseReviewSections(wf.thesis?.bodyMarkdown || project.review?.text || '');
           const instruction = composeStageInstruction({
             coreContract:
-              '基于已有的论文正文、真实数据表清单和图表清单，生成 6-8 页中文答辩/汇报 PPT 提纲（每页 3-5 条凝练要点和演讲备注），并可关联已有 figureId 或 tableId。严禁编造任何未出现的数据或文献。返回 JSON：{"slides":[{"title":"页面标题","bullets":["要点1","要点2"],"speakerNotes":"口头讲解提示","figureId":"可选已有图ID","tableId":"可选已有表ID","layout":"cover|bullets|visual|summary"}]}。',
+              '你负责设计完整的中文答辩 PPT，输出会直接排版成可编辑的 PowerPoint。以 slideTemplate.sourceUrl 为公开样式参考，并按随附的 styleBrief、配色和字体设计；链接无法访问时可直接使用随附信息。生成约 6–8 页：封面、研究问题、方法、主要发现与证据、结论和局限。每页围绕一项结论，用简短的标题和 1–4 条要点，解释放进演讲备注。根据内容选择 cover（首页）、bullets、comparison（用两组要点对照）、takeaway（第一条是突出显示的结论）、visual（使用已有 figureId 或 tableId）、summary（核心结论及边界）。每张视觉页最多使用一个图或表。只能使用提供的论文及原始材料，缺少实测证据时标记 [TODO: 需要的材料]，禁止补写数字、文献或人物信息。返回 JSON：{"slides":[{"title":"页面标题","bullets":["精简要点"],"speakerNotes":"解释依据和口播提示","figureId":"可选已有图ID","tableId":"可选已有表ID","layout":"cover|bullets|comparison|takeaway|visual|summary"}]}。',
             stage: 'visuals',
             prompts: options?.prompts,
             steering,
@@ -713,9 +721,15 @@ export async function runThesisWorkflow(
                 {
                   topic: project.topic.slice(0, 600),
                   thesisTitle: wf.thesis?.title ?? project.topic,
-                  thesisOutline: (wf.thesis?.bodyMarkdown || project.review?.text || '').slice(0, 4500),
-                  tables: mergedTables.map((t) => ({ id: t.id, number: t.number, title: t.title, headers: t.headers })),
-                  figures: mergedFigures.map((f) => ({ id: f.id, number: f.number, title: f.title, caption: f.caption })),
+                  abstract: wf.thesis?.abstractZh.slice(0, 900),
+                  thesisOpening: manuscript.preamble.slice(0, 2000),
+                  thesisSections: manuscript.sections.slice(0, 12).map((section) => ({
+                    heading: section.heading, excerpt: section.body.slice(0, 1100),
+                  })),
+                  findings: wf.ingest?.candidateFindings.slice(0, 8),
+                  slideTemplate,
+                  tables: mergedTables.map((t) => ({ id: t.id, number: t.number, title: t.title, headers: t.headers, sourceFile: t.sourceFile })),
+                  figures: mergedFigures.map((f) => ({ id: f.id, number: f.number, title: f.title, caption: f.caption, sourceFile: f.sourceFile })),
                 },
                 4500,
                 signal,
@@ -724,17 +738,15 @@ export async function runThesisWorkflow(
             const rawSlides = Array.isArray(parsed.slides) ? parsed.slides.map(objectOf).slice(0, 12) : [];
             const figIds = new Set(mergedFigures.map((f) => f.id));
             const tblIds = new Set(mergedTables.map((t) => t.id));
+            const layouts = new Set<WorkflowSlide['layout']>(['cover', 'bullets', 'comparison', 'takeaway', 'visual', 'summary']);
             const aiSlides: WorkflowSlide[] = rawSlides.flatMap((row, idx) => {
               const title = clip(row.title, 100);
-              const bullets = stringList(row.bullets, 6, 180);
-              if (!title || !bullets.length) return [];
-              const rawLayout = String(row.layout ?? 'bullets');
-              const layout: WorkflowSlide['layout'] =
-                rawLayout === 'cover' || rawLayout === 'bullets' || rawLayout === 'visual' || rawLayout === 'summary'
-                  ? rawLayout
-                  : 'bullets';
+              const bullets = stringList(row.bullets, 4, 120);
               const figureId = typeof row.figureId === 'string' && figIds.has(row.figureId) ? row.figureId : undefined;
-              const tableId = typeof row.tableId === 'string' && tblIds.has(row.tableId) ? row.tableId : undefined;
+              const tableId = !figureId && typeof row.tableId === 'string' && tblIds.has(row.tableId) ? row.tableId : undefined;
+              if (!title || (!bullets.length && !figureId && !tableId && row.layout !== 'cover')) return [];
+              const rawLayout = row.layout as WorkflowSlide['layout'];
+              const layout = layouts.has(rawLayout) && rawLayout !== 'visual' ? rawLayout : 'bullets';
               return [
                 {
                   id: `slide-ai-${idx + 1}`,
@@ -747,11 +759,10 @@ export async function runThesisWorkflow(
                 },
               ];
             });
-            if (aiSlides.length >= 2) {
-              mergedSlides = aiSlides;
-            }
+            if (aiSlides.length < 2) throw new LlmOutputError('AI 返回的有效幻灯片少于两页，请重试。');
+            mergedSlides = aiSlides;
           } catch (error) {
-            if (assignedAi || signal.aborted) throw error;
+            if (assignedAi || generateSlides || signal.aborted) throw error;
             // Keep deterministic slides on non-fatal model JSON issues
           }
         }
