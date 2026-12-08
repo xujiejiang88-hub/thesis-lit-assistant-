@@ -1,3 +1,4 @@
+import { clampDeepReadLimits } from './deepReadPlan';
 import { backendModel, backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
 import { cloneDefaultPrompts, normalizePrompts, type PromptSettings } from './prompts';
 
@@ -10,6 +11,8 @@ export interface Settings {
   mailto: string;
   rememberKey: boolean;
   preferBridgeWhenConnected: boolean;
+  deepReadMaxPages: number;
+  deepReadMaxImages: number;
   prompts: PromptSettings;
 }
 
@@ -21,6 +24,8 @@ function defaults(): Settings {
     mailto: '',
     rememberKey: false,
     preferBridgeWhenConnected: true,
+    deepReadMaxPages: 40,
+    deepReadMaxImages: 6,
     prompts: cloneDefaultPrompts(),
     backends: {
       grok: { ...PROVIDERS.grok }, deepseek: { ...PROVIDERS.deepseek }, kimi: { ...PROVIDERS.kimi },
@@ -37,6 +42,9 @@ export function loadSettings(): Settings {
     settings.mailto = typeof data.mailto === 'string' ? data.mailto : '';
     settings.rememberKey = data.rememberKey === true;
     settings.preferBridgeWhenConnected = data.preferBridgeWhenConnected !== false;
+    const limits = clampDeepReadLimits({ maxPages: data.deepReadMaxPages, maxImages: data.deepReadMaxImages });
+    settings.deepReadMaxPages = limits.maxPages;
+    settings.deepReadMaxImages = limits.maxImages;
     settings.prompts = normalizePrompts(data.prompts);
     if (typeof data.model === 'string' && data.model.trim()) settings.backends.grok.model = data.model;
     for (const provider of Object.keys(PROVIDERS) as Provider[]) {

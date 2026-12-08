@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Deep-read for papers the user chooses to cite. Legal OA PDFs (OpenAlex / Unpaywall / arXiv / PMC) and user-uploaded PDFs or figures can be read in the browser; each note says whether the source was an abstract, a full-text excerpt, or figures, and downstream drafting uses that note when it exists.
+- Deep-read for papers the user chooses to cite. Legal OA PDFs (OpenAlex / Unpaywall / arXiv / PMC) and uploaded PDFs are read in page chunks up to a configurable cap. Scanned pages and figure/table pages are rendered for vision-capable models and labeled `page image (model-read)`; text-only models say those pages were not OCR'd.
 
 ### Changed
 

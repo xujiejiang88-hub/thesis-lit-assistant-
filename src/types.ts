@@ -79,10 +79,12 @@ export type ReadBasis = 'title-only' | 'abstract' | 'full-text' | 'full-text+fig
 
 export interface LocatedClaim {
   text: string;
-  /** Verbatim span from the text that was actually read. */
+  /** Verbatim span from extracted text, or the model's OCR line for an image-read page. */
   evidence: string;
   location: string;
   kind: 'method' | 'result' | 'limitation' | 'support' | 'contrast';
+  /** True when the evidence comes from a rendered page image, not the text layer. */
+  imageDerived?: boolean;
 }
 
 export interface DeepRead {
@@ -99,6 +101,10 @@ export interface DeepRead {
   figureNotes: Array<{ caption: string; page: number | null; sentToModel: boolean }>;
   /** Excerpt actually read, used to verify quotes. Empty for abstract-only reads. */
   sourceText: string;
+  pagesRead?: number;
+  chunkCount?: number;
+  scannedPages?: number[];
+  figurePages?: number[];
   missingFullText: boolean;
   oaPdfUrl: string | null;
   landingUrl: string | null;

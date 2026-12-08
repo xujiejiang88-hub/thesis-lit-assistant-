@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BridgeStatus } from '../hooks/useBridgeHealth';
 import { useI18n, type MessageKey } from '../i18n';
+import { clampDeepReadLimits } from '../lib/deepReadPlan';
 import { copyText } from '../lib/download';
 import { checkBridgeHealth, testConnection } from '../lib/llm';
 import {
@@ -335,6 +336,35 @@ export function SettingsDialog({
           />
         </label>
         <p className="help">{t('settingsEmailHelp')}</p>
+        <label className="field">
+          {t('settingsDeepReadPages')}
+          <input
+            type="number"
+            min={1}
+            max={80}
+            value={settings.deepReadMaxPages}
+            data-testid="settings-deep-read-pages"
+            onChange={(event) => {
+              const next = clampDeepReadLimits({ maxPages: event.target.value, maxImages: settings.deepReadMaxImages });
+              onSettings({ deepReadMaxPages: next.maxPages, deepReadMaxImages: next.maxImages });
+            }}
+          />
+        </label>
+        <label className="field">
+          {t('settingsDeepReadImages')}
+          <input
+            type="number"
+            min={0}
+            max={8}
+            value={settings.deepReadMaxImages}
+            data-testid="settings-deep-read-images"
+            onChange={(event) => {
+              const next = clampDeepReadLimits({ maxPages: settings.deepReadMaxPages, maxImages: event.target.value });
+              onSettings({ deepReadMaxPages: next.maxPages, deepReadMaxImages: next.maxImages });
+            }}
+          />
+        </label>
+        <p className="help">{t('settingsDeepReadHelp')}</p>
       </fieldset>
 
       {notice && (

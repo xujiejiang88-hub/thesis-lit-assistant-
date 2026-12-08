@@ -95,7 +95,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
   6. **Deep-read (user chooses which included papers)**:
      - Read a legal OA PDF automatically when OpenAlex `best_oa_location`, Unpaywall, arXiv, or PMC provides one.
      - Or read a PDF and figure images the user uploads (they obtained them legally, for example via their library).
-     - Extract text in the client (pdf.js, Apache-2.0). Send at most the most relevant pages. Vision-capable models may receive up to two uploaded images; text-only models receive extracted text and captions, with that limit stated.
+     - Extract text in the client (pdf.js, Apache-2.0) for the whole PDF in chunks, up to a configurable page cap (default 40). Scanned pages and figure/table pages are rendered to JPEG and sent only when the model accepts images; label those notes `page image (model-read)` with the page number. Text-only models must be told those pages were not OCR'd. Do not use native PDF file-upload APIs; this stack speaks chat completions, which accepts images rather than PDF files.
      - For each paper record methods, key results with page or figure locations, limitations, and whether it supports or contrasts the user's work. Every model claim must include a verbatim span that occurs in the text actually read. Drop claims that fail that check.
      - If no full text can be fetched (CORS, HTML landing page, or no OA PDF), fall back to the abstract, say so, and point the user to upload a PDF or open the publisher/OA link.
      - Never use Sci-Hub, LibGen, or other pirate hosts. Never log in to CNKI or Google Scholar.

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { buildSimplePdf } from '../src/lib/simplePdf';
+import { buildPdfPages, buildSimplePdf } from '../src/lib/simplePdf';
 
 test.beforeEach(async ({ page }) => {
   // Deterministic tests: intercept any non-local requests.
@@ -414,6 +414,53 @@ test('deep-reads a mocked OA PDF and an uploaded PDF without calling an AI', asy
   await page.setViewportSize({ width: 390, height: 844 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('chunks a long PDF and labels scanned and figure pages when the model is not called', async ({ page }) => {
+  const longPdf = buildPdfPages([
+    'Introduction to copper catalysts for ethylene.',
+    null,
+    'Fig. 1 copper selectivity versus potential for the foil.',
+    ...Array.from({ length: 7 }, () => 'Background sentence about the reactor setup and electrodes.'),
+    'UNIQUEPAGE11TOKEN copper foil baseline remained unchanged throughout.',
+    'Conclusion sentence about the copper cathode stability.',
+  ]);
+  await page.route('https://api.openalex.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      results: [{
+        id: 'https://openalex.org/Wlong1',
+        doi: 'https://doi.org/10.1000/long-read',
+        display_name: 'Long copper cathode study',
+        publication_year: 2023,
+        cited_by_count: 4,
+        authorships: [{ author: { display_name: 'Grace Hopper' } }],
+      }],
+    }),
+  }));
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('铜阴极长文阅读');
+  await page.getByTestId('pipeline-start-btn').click();
+  await expect(page.getByTestId('stage-panel-1')).toBeVisible();
+  await expect(page.getByTestId('deep-read-estimate')).toContainText('40');
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(page.getByTestId('deep-read-paper')).toContainText('Long copper cathode study');
+  await page.getByTestId('deep-read-toggle').check();
+  await page.getByTestId('deep-read-upload').setInputFiles({
+    name: 'long-scan.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(longPdf),
+  });
+  await expect(page.getByTestId('deep-read-paper')).toContainText('long-scan.pdf');
+  await page.getByTestId('deep-read-run').click();
+  const card = page.getByTestId('deep-read-card');
+  await expect(card).toContainText('UNIQUEPAGE11TOKEN', { timeout: 20_000 });
+  await expect(card).toContainText('扫描页');
+  await expect(card).toContainText('p.2');
+  await expect(card).toContainText('图表页');
+  await expect(card).toContainText('未调用模型');
+  await expect(card).toContainText('12/12');
 });
 
 test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-edit controls, honest review, and dual exports', async ({ page }) => {

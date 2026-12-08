@@ -33,7 +33,8 @@ import {
 import { formatRis } from '../lib/ris';
 import { sortPapers } from '../lib/search';
 import { safeHttpUrl } from '../lib/text';
-import { analyzeReading, prepareReading, storedFromUpload } from '../lib/deepRead';
+import { analyzeReading, cachePdfBytes, prepareReading, storedFromUpload } from '../lib/deepRead';
+import { estimateDeepReadCost, type DeepReadLimits } from '../lib/deepReadPlan';
 import { isPdfBytes } from '../lib/fullText';
 import { generateAiSearchRecommendation, runThesisWorkflow } from '../lib/thesisWorkflow';
 import { renderChartSvg, svgToDataUrl } from '../lib/visuals';
@@ -106,6 +107,7 @@ interface Props {
   bridgeEngine?: string | null;
   prompts: PromptSettings;
   email: string;
+  deepReadLimits: DeepReadLimits;
   libraryPapers: Paper[];
   libraryImports: Paper[];
   onSettings: () => void;
@@ -120,6 +122,7 @@ export function ThesisWorkflowView({
   bridgeEngine = null,
   prompts,
   email,
+  deepReadLimits,
   libraryPapers,
   libraryImports,
   onSettings,
@@ -402,7 +405,8 @@ export function ThesisWorkflowView({
     setItemBusy(`pdf:${paperId}`);
     setItemError('');
     try {
-      const stored = await storedFromUpload(file.name, bytes);
+      cachePdfBytes(paperId, bytes);
+      const stored = await storedFromUpload(file.name, bytes, deepReadLimits.maxPages);
       edit((current) => {
         const reads = { ...(current.deepReads ?? {}) };
         delete reads[paperId];
@@ -458,6 +462,7 @@ export function ThesisWorkflowView({
             email,
             stored: next.fullTexts?.[id] ?? null,
             figureImages: images,
+            limits: deepReadLimits,
             signal,
           });
           const read = await analyzeReading({
@@ -467,7 +472,15 @@ export function ThesisWorkflowView({
             prepared,
             figureImages: images,
             userFindings: ensureWorkflow(next).ingest?.candidateFindings ?? [],
+            limits: deepReadLimits,
             signal,
+            onProgress: (progress) => setLiveAction(t('wfDeepReadProgress', {
+              title: paper.title.slice(0, 28),
+              page: progress.page,
+              pageCount: progress.pageCount,
+              chunk: progress.chunk,
+              chunkCount: progress.chunkCount,
+            })),
           });
           next = await save({
             ...next,
@@ -732,6 +745,13 @@ export function ThesisWorkflowView({
   }
 
   const selected = project ? screenedPapers(project) : [];
+  const storedForEstimate = selected.map((paper) => project?.fullTexts?.[paper.id]).find((item) => item?.pages.length);
+  const deepReadEstimate = estimateDeepReadCost({
+    pageCount: storedForEstimate?.pages.length ?? null,
+    textChars: storedForEstimate?.text.length,
+    maxPages: deepReadLimits.maxPages,
+    maxImages: deepReadLimits.maxImages,
+  });
   const refs = project ? projectReferences(project) : [];
   const projectPaperIds = new Set(project?.papers.map((p) => p.id) ?? []);
   const addableLibraryPapers = libraryPapers.filter((p) => !projectPaperIds.has(p.id));
@@ -1556,6 +1576,15 @@ export function ThesisWorkflowView({
               <div className="stage-record" data-testid="deep-read-panel">
                 <h4>{t('wfDeepReadTitle')}</h4>
                 <p className="help">{t('wfDeepReadHelp')}</p>
+                <p className="help" data-testid="deep-read-estimate">
+                  {t('wfDeepReadEstimate', {
+                    pages: deepReadEstimate.pages,
+                    images: deepReadEstimate.images,
+                    chunks: deepReadEstimate.chunks,
+                    tokens: deepReadEstimate.inputTokens,
+                    capped: deepReadEstimate.capped ? t('wfDeepReadEstimateCapped') : t('wfDeepReadEstimateKnown'),
+                  })}
+                </p>
                 {selected.length === 0 ? (
                   <p className="help">{t('wfDeepReadNeedSelection')}</p>
                 ) : (

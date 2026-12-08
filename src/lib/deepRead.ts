@@ -1,10 +1,21 @@
-import type { DeepRead, LocatedClaim, Paper, ReadBasis, StoredFullText } from '../types';
+import type { DeepRead, Paper, ReadBasis, StoredFullText } from '../types';
+import {
+  chunkPages,
+  clampDeepReadLimits,
+  type DeepReadLimits,
+  pageList,
+  planVisionPages,
+  spreadPageSentences,
+  verifyLocatedClaims,
+} from './deepReadPlan';
 import { candidatePdfUrls, discoverOaPdfUrl, fetchLegalPdf } from './fullText';
 import { complete, type LlmPart } from './llm';
 import { clip, extractJson, objectOf, stringList } from './llmJson';
-import { extractPdf } from './pdfExtract';
+import { extractPdf, renderPdfPageJpeg, type PdfPageText } from './pdfExtract';
 import { supportsVision, type LlmConfig } from './providers';
 import { safeHttpUrl } from './text';
+
+export { verifyLocatedClaims };
 
 export interface FigureImage {
   dataUrl: string;
@@ -16,7 +27,13 @@ export interface PreparedReading {
   sourceKind: DeepRead['sourceKind'];
   sourceLabel: string;
   text: string;
+  pages: PdfPageText[];
   pageCount: number | null;
+  imageOpPages: number[];
+  scannedPages: number[];
+  figurePages: number[];
+  truncated: boolean;
+  pdfBytes: Uint8Array | null;
   figureNotes: DeepRead['figureNotes'];
   oaPdfUrl: string | null;
   landingUrl: string | null;
@@ -25,7 +42,18 @@ export interface PreparedReading {
   stored: StoredFullText | null;
 }
 
-const CLAIM_KINDS = new Set<LocatedClaim['kind']>(['method', 'result', 'limitation', 'support', 'contrast']);
+const pdfByteCache = new Map<string, Uint8Array>();
+
+export function cachePdfBytes(paperId: string, bytes: Uint8Array): void {
+  pdfByteCache.set(paperId, bytes.slice());
+}
+
+export interface ReadProgress {
+  page: number;
+  pageCount: number;
+  chunk: number;
+  chunkCount: number;
+}
 
 export function quotableFromReads(reads: Record<string, DeepRead> | undefined): Record<string, string> {
   const extras: Record<string, string> = {};
@@ -43,86 +71,68 @@ export function readingSummary(read: DeepRead | undefined): string {
   return '只有题名，不能当作研究发现。';
 }
 
-function sentences(text: string): string[] {
-  return text
-    .split(/(?<=[.。；;])\s+/)
-    .map((item) => item.replace(/\s+/g, ' ').trim())
-    .filter((item) => item.length >= 24 && item.length <= 320);
-}
-
-export function buildDeterministicDeepRead(paper: Paper, prepared: PreparedReading, topic: string): DeepRead {
+export function buildDeterministicDeepRead(paper: Paper, prepared: PreparedReading, topic: string, vision = false): DeepRead {
   const now = new Date().toISOString();
-  const corpus = prepared.text.trim() || paper.abstract.trim();
-  const picked = sentences(corpus).slice(0, 4);
-  const locationFor = (sentence: string) => {
-    const marked = prepared.text.split('\n').find((line) => line.includes(sentence.slice(0, 40)));
-    const page = marked?.match(/^\[p\.(\d+)\]/);
-    return page ? `p.${page[1]}` : prepared.basis === 'abstract' || !prepared.text.trim() ? '摘要' : '已读节选';
-  };
-  const claims: LocatedClaim[] = picked.map((sentence, index) => ({
-    text: sentence,
-    evidence: sentence,
-    location: locationFor(sentence),
-    kind: index === 0 ? 'method' : 'result',
+  const picked = prepared.pages.length
+    ? spreadPageSentences(prepared.pages)
+    : spreadPageSentences([{ page: 0, text: paper.abstract }]);
+  const claims = picked.map((item, index) => ({
+    text: item.sentence,
+    evidence: item.sentence,
+    location: item.page > 0 ? `p.${item.page}` : '摘要',
+    kind: index === 0 ? 'method' as const : 'result' as const,
   }));
-  const caveat = caveatFor(prepared, false);
+  const chunks = chunkPages(prepared.pages, prepared.figurePages);
   return {
     basis: prepared.basis,
     sourceKind: prepared.sourceKind,
     sourceLabel: prepared.sourceLabel,
     pageCount: prepared.pageCount,
-    methods: claims[0]?.text || (corpus ? '已读文本未抽出足够长的方法句。' : '没有可引用的摘要或全文，不能推断方法。'),
+    pagesRead: prepared.pages.length || undefined,
+    chunkCount: prepared.pages.length ? chunks.length : undefined,
+    scannedPages: prepared.scannedPages,
+    figurePages: prepared.figurePages,
+    methods: claims[0]?.text || (prepared.text.trim() ? '已读文本未抽出足够长的方法句。' : '没有可引用的文字层或摘要，不能推断方法。'),
     keyResults: claims.slice(1).map((claim) => ({ text: claim.text, location: claim.location, evidence: claim.evidence })),
     limitations: prepared.missingFullText
       ? '未读到全文，不能判断正文中的局限、样本或实验细节。'
-      : '以下摘录未覆盖全文，局限以已读页中的原句为准，未读到的部分不要补写。',
+      : '局限只以已读页里的原句为准，未读页和看不清的图不要补写。',
     relation: 'unclear',
     relationDetail: topic.trim()
       ? `未调用模型判断「${topic.trim().slice(0, 80)}」与本文的支持或对照关系。请根据下方原句自行判断。`
       : '未调用模型判断与课题的支持或对照关系。',
     claims,
     figureNotes: prepared.figureNotes,
-    sourceText: prepared.missingFullText ? '' : prepared.text.slice(0, 12_000),
+    sourceText: prepared.missingFullText ? '' : prepared.text.slice(0, 100_000),
     missingFullText: prepared.missingFullText,
     oaPdfUrl: prepared.oaPdfUrl,
     landingUrl: prepared.landingUrl,
-    caveat,
+    caveat: caveatFor(prepared, false, false, vision),
     updatedAt: now,
   };
 }
 
-function caveatFor(prepared: PreparedReading, usedModel: boolean, imagesSent = false): string {
-  const head = usedModel ? '模型只允许依据下面已读到的文本' : '未调用模型，下面是从已读文本抽出的原句';
-  if (prepared.basis === 'full-text+figures') {
-    return imagesSent
-      ? `${head}。已发送你上传的图，并附有页码。图中看不清的数字没有补写。`
-      : `${head}。已抽出图注，但当前模型不接收图片，图像本身没有发送。`;
-  }
-  if (prepared.basis === 'full-text') {
-    return `${head}。来源：${prepared.sourceLabel}。这是节选不是逐页全文，写进论文前请对照页码核验。`;
-  }
+function caveatFor(prepared: PreparedReading, usedModel: boolean, imagesSent: boolean, vision: boolean): string {
+  const head = usedModel ? '模型只依据已读文本和已发送的页面图片' : '未调用模型，下面是从文字层抽出的原句';
+  const coverage = prepared.pages.length
+    ? `已处理 ${prepared.pages.length}${prepared.pageCount ? `/${prepared.pageCount}` : ''} 页${prepared.truncated ? '（达到页数上限，后面的页未读）' : ''}，分成 ${chunkPages(prepared.pages, prepared.figurePages).length} 段。`
+    : '';
+  const images = imageCaveat(prepared, vision, imagesSent);
   if (prepared.basis === 'abstract') {
-    return `${head}。这篇没有读到合法全文，分析只基于摘要。${prepared.fetchNote ? prepared.fetchNote : ''}`;
+    return `${head}。这篇没有读到合法全文，分析只基于摘要。${prepared.fetchNote ?? ''} ${images}`.trim();
   }
-  return '只有题名，已禁止把题名扩写成方法、数据或结论。';
+  if (prepared.basis === 'title-only') return '只有题名，已禁止把题名扩写成方法、数据或结论。';
+  return `${head}。来源：${prepared.sourceLabel}。${coverage}${images}`.trim();
 }
 
-export function verifyLocatedClaims(value: unknown, corpus: string): LocatedClaim[] {
-  const haystack = corpus.replace(/\s+/g, ' ');
-  const rows = Array.isArray(value) ? value.map(objectOf) : [];
-  const claims: LocatedClaim[] = [];
-  for (const row of rows) {
-    const evidence = clip(row.evidence, 400).replace(/\s+/g, ' ').trim();
-    const text = clip(row.text, 500);
-    const location = clip(row.location, 40);
-    const kind = CLAIM_KINDS.has(row.kind as LocatedClaim['kind']) ? (row.kind as LocatedClaim['kind']) : null;
-    if (!text || !location || !kind || evidence.length < 12) continue;
-    const index = haystack.toLowerCase().indexOf(evidence.toLowerCase());
-    if (index < 0) continue;
-    claims.push({ text, evidence: haystack.slice(index, index + evidence.length), location, kind });
-    if (claims.length >= 8) break;
-  }
-  return claims;
+function imageCaveat(prepared: PreparedReading, vision: boolean, imagesSent: boolean): string {
+  const scanned = pageList(prepared.scannedPages);
+  const figures = pageList(prepared.figurePages);
+  if (!scanned && !figures) return '';
+  const which = [scanned ? `扫描页 ${scanned}` : '', figures ? `图表页 ${figures}` : ''].filter(Boolean).join('，');
+  if (imagesSent) return `${which}已渲染成图片发给模型，对应结论标为 page image (model-read)。`;
+  if (!vision) return `当前模型不接收图片，${which}未做图像阅读。`;
+  return `这次没有调用模型，${which}还没有做图像阅读。填写密钥并使用支持图片的后端后，会把这些页发给模型。`;
 }
 
 export async function prepareReading(options: {
@@ -130,76 +140,55 @@ export async function prepareReading(options: {
   email: string;
   stored: StoredFullText | null;
   figureImages: readonly FigureImage[];
+  limits?: DeepReadLimits;
   signal?: AbortSignal;
 }): Promise<PreparedReading> {
+  const limits = options.limits ?? clampDeepReadLimits(null);
   const landing = safeHttpUrl(options.paper.oaUrl) ?? safeHttpUrl(options.paper.recordUrl);
-  const figures = options.figureImages.slice(0, 2).map((image) => ({
+  const uploadedNotes = options.figureImages.slice(0, limits.maxImages).map((image) => ({
     caption: image.caption.trim() || '用户上传的图',
-    page: null,
+    page: null as number | null,
     sentToModel: false,
   }));
-  if (options.stored?.text.trim()) {
-    const captions = [
-      ...options.stored.figureCaptions,
-      ...figures.map((item) => ({ page: item.page, caption: item.caption })),
-    ].slice(0, 8);
-    const hasFigures = captions.length > 0;
-    return {
-      basis: hasFigures ? 'full-text+figures' : 'full-text',
-      sourceKind: options.stored.sourceKind,
-      sourceLabel: options.stored.sourceLabel,
-      text: options.stored.text.slice(0, 12_000),
-      pageCount: options.stored.pages.length ? Math.max(...options.stored.pages.map((page) => page.page)) : null,
-      figureNotes: captions.map((item) => ({ ...item, sentToModel: false })),
-      oaPdfUrl: options.stored.oaPdfUrl,
-      landingUrl: options.stored.landingUrl ?? landing,
-      missingFullText: false,
-      fetchNote: null,
-      stored: options.stored,
-    };
+  const cached = pdfByteCache.get(options.paper.id) ?? null;
+  if (options.stored && (options.stored.text.trim() || options.stored.pages.length) && !cached) {
+    return readingFromStored(options.stored, uploadedNotes, landing, limits);
   }
 
-  let fetchNote: string;
-  const direct = candidatePdfUrls(options.paper)[0] ?? await discoverOaPdfUrl(options.paper, options.email, options.signal);
-  if (direct) {
+  let fetchNote = '';
+  const direct = cached ? null : candidatePdfUrls(options.paper)[0] ?? await discoverOaPdfUrl(options.paper, options.email, options.signal);
+  const bytes = cached ?? (direct ? await fetchLegalPdf(direct, options.signal).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
+    fetchNote = /worker|dynamically imported/i.test(message)
+      ? '浏览器没能解析这份 PDF。可以改为上传 PDF，或先按摘要阅读。'
+      : message;
+    return null;
+  }) : null);
+  if (!cached && !direct) fetchNote = '没有发现可自动读取的开放获取 PDF。';
+  if (bytes) {
     try {
-      const bytes = await fetchLegalPdf(direct, options.signal);
-      const extracted = await extractPdf(bytes);
-      if (extracted.text.trim()) {
+      cachePdfBytes(options.paper.id, bytes);
+      const extracted = await extractPdf(bytes, limits.maxPages);
+      if (extracted.pages.length) {
         const stored: StoredFullText = {
-          sourceKind: 'oa-pdf',
-          sourceLabel: '开放获取 PDF',
-          text: extracted.text.slice(0, 12_000),
+          sourceKind: cached && options.stored?.sourceKind === 'upload' ? 'upload' : direct ? 'oa-pdf' : options.stored?.sourceKind ?? 'upload',
+          sourceLabel: options.stored?.sourceLabel || (direct ? '开放获取 PDF' : '上传的 PDF'),
+          text: extracted.text,
           pages: extracted.pages,
           figureCaptions: extracted.captions,
           oaPdfUrl: direct,
           landingUrl: landing,
           updatedAt: new Date().toISOString(),
         };
-        const captions = [...extracted.captions, ...figures.map((item) => ({ page: item.page, caption: item.caption }))].slice(0, 8);
-        return {
-          basis: captions.length ? 'full-text+figures' : 'full-text',
-          sourceKind: 'oa-pdf',
-          sourceLabel: stored.sourceLabel,
-          text: stored.text,
-          pageCount: extracted.pageCount,
-          figureNotes: captions.map((item) => ({ ...item, sentToModel: false })),
-          oaPdfUrl: direct,
-          landingUrl: landing,
-          missingFullText: false,
-          fetchNote: null,
-          stored,
-        };
+        return readingFromStored(stored, uploadedNotes, landing, limits, bytes, extracted.imageOpPages, extracted.truncated, extracted.pageCount);
       }
-      fetchNote = '开放获取 PDF 没有抽出可用文字。';
+      fetchNote = '开放获取 PDF 没有可阅读的页面。';
     } catch (error) {
       const message = error instanceof Error ? error.message : '开放获取 PDF 读取失败。';
       fetchNote = /worker|dynamically imported/i.test(message)
         ? '浏览器没能解析这份 PDF。可以改为上传 PDF，或先按摘要阅读。'
         : message;
     }
-  } else {
-    fetchNote = '没有发现可自动读取的开放获取 PDF。';
   }
 
   const abstract = options.paper.abstract.trim();
@@ -207,14 +196,59 @@ export async function prepareReading(options: {
     basis: abstract ? 'abstract' : 'title-only',
     sourceKind: abstract ? 'abstract' : 'none',
     sourceLabel: abstract ? '摘要' : '题名',
-    text: abstract ? abstract.slice(0, 4500) : '',
+    text: abstract.slice(0, 4500),
+    pages: [],
     pageCount: null,
-    figureNotes: figures,
+    imageOpPages: [],
+    scannedPages: [],
+    figurePages: [],
+    truncated: false,
+    pdfBytes: null,
+    figureNotes: uploadedNotes,
     oaPdfUrl: candidatePdfUrls(options.paper)[0] ?? null,
     landingUrl: landing,
     missingFullText: true,
-    fetchNote,
+    fetchNote: fetchNote || '没有发现可自动读取的开放获取 PDF。',
     stored: null,
+  };
+}
+
+function readingFromStored(
+  stored: StoredFullText,
+  uploadedNotes: DeepRead['figureNotes'],
+  landing: string | null,
+  limits: DeepReadLimits,
+  pdfBytes: Uint8Array | null = null,
+  imageOpPages: number[] = [],
+  truncated = false,
+  pageCount: number | null = null,
+): PreparedReading {
+  const pages = stored.pages.slice(0, limits.maxPages);
+  const plan = planVisionPages(pages, imageOpPages, limits.maxImages);
+  const captions = [
+    ...stored.figureCaptions,
+    ...plan.figurePages.map((page) => ({ page, caption: `p.${page} 含图或表` })),
+    ...uploadedNotes.map((item) => ({ page: item.page, caption: item.caption })),
+  ].slice(0, 12);
+  const hasFigures = plan.figurePages.length > 0 || plan.scannedPages.length > 0 || uploadedNotes.length > 0;
+  return {
+    basis: hasFigures ? 'full-text+figures' : 'full-text',
+    sourceKind: stored.sourceKind,
+    sourceLabel: stored.sourceLabel,
+    text: stored.text.slice(0, 100_000),
+    pages,
+    pageCount: pageCount ?? (pages.length ? Math.max(...pages.map((page) => page.page)) : null),
+    imageOpPages,
+    scannedPages: plan.scannedPages,
+    figurePages: plan.figurePages,
+    truncated,
+    pdfBytes,
+    figureNotes: captions.map((item) => ({ ...item, sentToModel: false })),
+    oaPdfUrl: stored.oaPdfUrl,
+    landingUrl: stored.landingUrl ?? landing,
+    missingFullText: false,
+    fetchNote: null,
+    stored,
   };
 }
 
@@ -225,55 +259,93 @@ export async function analyzeReading(options: {
   prepared: PreparedReading;
   figureImages: readonly FigureImage[];
   userFindings: readonly string[];
+  limits?: DeepReadLimits;
   signal?: AbortSignal;
+  onProgress?: (progress: ReadProgress) => void;
 }): Promise<DeepRead> {
-  const corpus = options.prepared.text.trim() || options.paper.abstract.trim();
-  if (!options.config.apiKey.trim() || !corpus || options.prepared.basis === 'title-only') {
-    return buildDeterministicDeepRead(options.paper, options.prepared, options.topic);
-  }
+  const limits = options.limits ?? clampDeepReadLimits(null);
   const vision = supportsVision(options.config);
-  const images = vision ? options.figureImages.slice(0, 2) : [];
-  const figureNotes = options.prepared.figureNotes.map((note) => ({
-    ...note,
-    sentToModel: images.length > 0,
-  }));
-  const prepared = { ...options.prepared, figureNotes, basis: images.length ? 'full-text+figures' as const : options.prepared.basis };
-  try {
-    const parsed = await askReading(options.config, options, images, options.signal);
-    const claims = verifyLocatedClaims(parsed.claims, corpus);
-    if (!claims.length && !clip(parsed.methods, 20)) {
-      return buildDeterministicDeepRead(options.paper, prepared, options.topic);
+  const corpus = options.prepared.text.trim() || options.paper.abstract.trim();
+  const chunks = chunkPages(options.prepared.pages, options.prepared.scannedPages.concat(options.prepared.figurePages));
+  const pageCount = options.prepared.pages.length || options.prepared.pageCount || 0;
+  if (!options.config.apiKey.trim() || options.prepared.basis === 'title-only' || (!corpus && !options.prepared.scannedPages.length)) {
+    return buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
+  }
+  const renderPages = [...new Set([...options.prepared.scannedPages, ...options.prepared.figurePages])].slice(0, limits.maxImages);
+  const rendered: Array<{ page: number; dataUrl: string }> = [];
+  if (vision && options.prepared.pdfBytes && renderPages.length) {
+    let payload = 0;
+    for (const page of renderPages) {
+      options.signal?.throwIfAborted();
+      options.onProgress?.({ page, pageCount, chunk: 0, chunkCount: chunks.length });
+      const dataUrl = await renderPdfPageJpeg(options.prepared.pdfBytes, page);
+      if (!dataUrl) continue;
+      payload += dataUrl.length;
+      if (payload > 3_500_000) break;
+      rendered.push({ page, dataUrl });
     }
-    const relation = ['supports', 'contrasts', 'background', 'unclear'].includes(String(parsed.relation))
-      ? (parsed.relation as DeepRead['relation'])
+  }
+  const userImages = vision ? options.figureImages.slice(0, Math.max(0, limits.maxImages - rendered.length)) : [];
+  const imagesSent = rendered.length + userImages.length > 0;
+  try {
+    const claims = [];
+    for (const chunk of chunks) {
+      options.signal?.throwIfAborted();
+      const lastPage = chunk.pages.at(-1)?.page ?? 0;
+      options.onProgress?.({ page: lastPage, pageCount, chunk: chunk.index, chunkCount: chunks.length });
+      const pageImages = rendered.filter((image) => chunk.imagePages.includes(image.page));
+      const images = [
+        ...pageImages.map((image) => ({
+          dataUrl: image.dataUrl,
+          caption: `page image (model-read) p.${image.page}`,
+        })),
+        ...(chunk.index === 1 ? userImages : []),
+      ];
+      const parsed = await askReading(options.config, {
+        ...options,
+        prepared: { ...options.prepared, text: chunk.text || options.prepared.text },
+      }, images, pageImages.map((image) => image.page), options.signal);
+      claims.push(...verifyLocatedClaims(parsed.claims, chunk.text || corpus, pageImages.map((image) => image.page)));
+    }
+    if (!claims.length) return buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
+    const reduced = await askReading(options.config, options, [], [], options.signal, claims);
+    const relation = ['supports', 'contrasts', 'background', 'unclear'].includes(String(reduced.relation))
+      ? (reduced.relation as DeepRead['relation'])
       : 'unclear';
+    const verifiedResults = (Array.isArray(reduced.keyResults) ? reduced.keyResults.map(objectOf) : [])
+      .slice(0, 6)
+      .flatMap((row) => verifyLocatedClaims([{ ...row, kind: 'result' }], corpus, renderPages));
     return {
-      basis: images.length && prepared.basis === 'full-text' ? 'full-text+figures' : prepared.basis,
-      sourceKind: prepared.sourceKind,
-      sourceLabel: prepared.sourceLabel,
-      pageCount: prepared.pageCount,
-      methods: clip(parsed.methods, 900) || '已读文本未给出可核验的方法描述。',
-      keyResults: (Array.isArray(parsed.keyResults) ? parsed.keyResults.map(objectOf) : [])
-        .slice(0, 5)
-        .flatMap((row) => {
-          const verified = verifyLocatedClaims([{ ...row, kind: 'result' }], corpus);
-          return verified.map((item) => ({ text: item.text, location: item.location, evidence: item.evidence }));
-        }),
-      limitations: clip(parsed.limitations, 800) || '已读文本未单独写出局限性。',
+      basis: imagesSent || options.prepared.figurePages.length || options.prepared.scannedPages.length ? 'full-text+figures' : options.prepared.basis,
+      sourceKind: options.prepared.sourceKind,
+      sourceLabel: options.prepared.sourceLabel,
+      pageCount: options.prepared.pageCount,
+      pagesRead: options.prepared.pages.length,
+      chunkCount: chunks.length,
+      scannedPages: options.prepared.scannedPages,
+      figurePages: options.prepared.figurePages,
+      methods: clip(reduced.methods, 900) || claims[0]?.text || '已读文本未给出可核验的方法描述。',
+      keyResults: verifiedResults.map((item) => ({ text: item.text, location: item.location, evidence: item.evidence })),
+      limitations: clip(reduced.limitations, 800) || '已读文本未单独写出局限性。',
       relation,
-      relationDetail: clip(parsed.relationDetail, 800) || '模型没有给出与课题的可核验关系。',
+      relationDetail: clip(reduced.relationDetail, 800) || '模型没有给出与课题的可核验关系。',
       claims,
-      figureNotes,
-      sourceText: prepared.sourceKind === 'abstract' || prepared.sourceKind === 'none' ? '' : prepared.text.slice(0, 12_000),
-      missingFullText: prepared.missingFullText,
-      oaPdfUrl: prepared.oaPdfUrl,
-      landingUrl: prepared.landingUrl,
-      caveat: caveatFor(prepared, true, images.length > 0),
+      figureNotes: options.prepared.figureNotes.map((note) => ({
+        ...note,
+        sentToModel: imagesSent && (note.page === null || renderPages.includes(note.page)),
+      })),
+      sourceText: options.prepared.missingFullText ? '' : options.prepared.text.slice(0, 100_000),
+      missingFullText: options.prepared.missingFullText,
+      oaPdfUrl: options.prepared.oaPdfUrl,
+      landingUrl: options.prepared.landingUrl,
+      caveat: caveatFor(options.prepared, true, imagesSent, vision),
       updatedAt: new Date().toISOString(),
     };
-  } catch {
-    const fallback = buildDeterministicDeepRead(options.paper, prepared, options.topic);
-    return { ...fallback, caveat: `模型精读没有返回可核验的结果，已改为摘录原文。${fallback.caveat}` };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    const fallback = buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
+    const reason = error instanceof Error ? error.message : '模型没有返回可核验的结果';
+    return { ...fallback, caveat: `模型精读没有完成（${reason}），已改为摘录原文。${fallback.caveat}` };
   }
 }
 
@@ -286,31 +358,30 @@ async function askReading(
     userFindings: readonly string[];
   },
   images: readonly FigureImage[],
+  imagePages: readonly number[],
   signal?: AbortSignal,
+  priorClaims?: DeepRead['claims'],
 ) {
-  const instruction = [
-    '你在做中文毕业论文的单篇深度阅读。只能使用提供的已读文本、图注和图片。',
-    '禁止编造未出现的数值、样品、页码或文献。每条结论必须带 evidence（已读文本中的连续原文短句，不得翻译或改写）和 location（p.页码、Fig.编号或“摘要”）。',
-    'methods、limitations、relationDetail 用简体中文。relation 只能是 supports、contrasts、background、unclear。',
-    images.length
-      ? '附带的图片是用户上传的图。看不清就写明看不清，不要补数字。'
-      : '当前没有发送图片。若只有图注，不要描述图中看不见的内容。',
-    '返回 JSON：{"methods":"","keyResults":[{"text":"中文","evidence":"原文短句","location":"p.1","kind":"result"}],"limitations":"","relation":"unclear","relationDetail":"","claims":[{"text":"中文","evidence":"原文短句","location":"p.1","kind":"method"}]}',
-  ].join('');
-  const payload = {
-    topic: options.topic.slice(0, 400),
-    userFindings: stringList(options.userFindings, 4, 180),
-    paper: {
-      title: options.paper.title.slice(0, 300),
-      year: options.paper.year,
-      doi: options.paper.doi,
-    },
-    basis: options.prepared.basis,
-    source: options.prepared.sourceLabel,
-    text: options.prepared.text.slice(0, 8000),
-    figureCaptions: options.prepared.figureNotes.map((note) => note.caption).slice(0, 6),
-    vision: images.length > 0,
-  };
+  const reducing = Boolean(priorClaims?.length);
+  const instruction = reducing
+    ? '把已核验的分段笔记收成一篇中文精读。methods、limitations、relationDetail 用简体中文。relation 只能是 supports、contrasts、background、unclear。keyResults.evidence 必须原样复制某条笔记的 evidence，不得新写原文。不要编造数字。返回 JSON：{"methods":"","keyResults":[{"text":"","evidence":"","location":"","kind":"result"}],"limitations":"","relation":"unclear","relationDetail":""}'
+    : [
+        '你在分段阅读一篇论文。只能使用这一段文字和附带的页面图片。',
+        '文字结论的 evidence 必须是该段中的连续原文，location 用 p.页码。',
+        imagePages.length
+          ? `页面图片对应 ${imagePages.map((page) => `p.${page}`).join('、')}。看图得到的结论必须设 imageDerived 为 true，location 写成 "page image (model-read) p.页码"，看不清就不要写数字。`
+          : '这次没有页面图片。不要描述看不见的图。',
+        '返回 JSON：{"claims":[{"text":"中文","evidence":"原文或图中可见文字","location":"p.1","kind":"result","imageDerived":false}]}',
+      ].join('');
+  const payload = reducing
+    ? { topic: options.topic.slice(0, 400), notes: priorClaims }
+    : {
+        topic: options.topic.slice(0, 400),
+        userFindings: stringList(options.userFindings, 4, 180),
+        paper: { title: options.paper.title.slice(0, 300), year: options.paper.year, doi: options.paper.doi },
+        text: options.prepared.text.slice(0, 8_000),
+        imagePages,
+      };
   const parts: LlmPart[] = [{ type: 'text', text: JSON.stringify(payload) }];
   for (const image of images) {
     parts.push(
@@ -330,13 +401,13 @@ async function askReading(
   return objectOf(extractJson(content));
 }
 
-export async function storedFromUpload(fileName: string, data: Uint8Array): Promise<StoredFullText> {
-  const extracted = await extractPdf(data);
-  if (!extracted.text.trim()) throw new Error('这份 PDF 没有抽出文字。如果是扫描件，请换可复制文字的 PDF，或改用摘要。');
+export async function storedFromUpload(fileName: string, data: Uint8Array, maxPages = 40): Promise<StoredFullText> {
+  const extracted = await extractPdf(data, maxPages);
+  if (!extracted.pages.length) throw new Error('这份 PDF 没有可阅读的页面。');
   return {
     sourceKind: 'upload',
     sourceLabel: fileName.slice(0, 120),
-    text: extracted.text.slice(0, 12_000),
+    text: extracted.text,
     pages: extracted.pages,
     figureCaptions: extracted.captions,
     oaPdfUrl: null,

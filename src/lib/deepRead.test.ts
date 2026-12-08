@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Paper } from '../types';
 import { buildDeterministicDeepRead, prepareReading, verifyLocatedClaims } from './deepRead';
+import { chunkPages, estimateDeepReadCost, planVisionPages } from './deepReadPlan';
+import { buildPdfPages } from './simplePdf';
 import { arxivPdfUrl, candidatePdfUrls, isLegalAutomaticPdfUrl, pmcPdfUrl } from './fullText';
 import { captionsFromPages, extractPdf, selectReadingPages } from './pdfExtract';
 import { checkMatches } from './resultsModel';
@@ -81,13 +83,82 @@ describe('deep read of a legal PDF', () => {
 
   it('falls back to the abstract when the OA link is not a PDF', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>paywall</html>', { status: 200, headers: { 'content-type': 'text/html' } })));
-    const prepared = await prepareReading({ paper, email: '', stored: null, figureImages: [] });
+    const prepared = await prepareReading({
+      paper: { ...paper, id: 'html-not-pdf' },
+      email: '',
+      stored: null,
+      figureImages: [],
+    });
     expect(prepared.basis).toBe('abstract');
     expect(prepared.missingFullText).toBe(true);
     const read = buildDeterministicDeepRead(paper, prepared, '课题');
     expect(read.basis).toBe('abstract');
     expect(read.caveat).toContain('摘要');
     expect(read.sourceText).toBe('');
+  });
+
+  it('plans scanned and figure pages, chunks the whole paper, and keeps a late-page quote', async () => {
+    const pages = [
+      { page: 1, text: 'Introduction to copper catalysts for ethylene.' },
+      { page: 2, text: '' },
+      { page: 3, text: 'Fig. 1 copper selectivity versus potential for the foil.' },
+      { page: 11, text: 'UNIQUEPAGE11TOKEN copper foil baseline remained unchanged throughout.' },
+    ];
+    const plan = planVisionPages(pages, [3], 6);
+    expect(plan.scannedPages).toEqual([2]);
+    expect(plan.figurePages).toEqual([3]);
+    expect(plan.renderPages).toEqual([2, 3]);
+    const chunks = chunkPages(
+      Array.from({ length: 12 }, (_, index) => ({ page: index + 1, text: `Methods paragraph ${index + 1}. `.repeat(80) })),
+      [],
+    );
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.flatMap((chunk) => chunk.pages).map((page) => page.page)).toContain(12);
+    expect(estimateDeepReadCost({ pageCount: null, maxPages: 40, maxImages: 6 }).capped).toBe(true);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      'no matching text layer',
+      [2],
+    )[0]?.location).toBe('page image (model-read) p.2');
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true }],
+      'no matching text layer',
+      [2],
+    )).toEqual([]);
+
+    const pdf = buildPdfPages([
+      'Introduction to copper catalysts for ethylene.',
+      null,
+      'Fig. 1 copper selectivity versus potential for the foil.',
+      ...Array.from({ length: 7 }, () => 'Background sentence about the reactor setup and electrodes.'),
+      'UNIQUEPAGE11TOKEN copper foil baseline remained unchanged throughout.',
+      'Conclusion sentence about the copper cathode stability.',
+    ]);
+    const extracted = await extractPdf(pdf, 40);
+    expect(extracted.pages).toHaveLength(12);
+    expect(extracted.pages[1]?.text ?? '').toBe('');
+    expect(extracted.text).toContain('UNIQUEPAGE11TOKEN');
+    const prepared = await prepareReading({
+      paper: { ...paper, id: 'upload-long', pdfUrl: null, oaUrl: null },
+      email: '',
+      stored: {
+        sourceKind: 'upload',
+        sourceLabel: 'long.pdf',
+        text: extracted.text,
+        pages: extracted.pages,
+        figureCaptions: extracted.captions,
+        oaPdfUrl: null,
+        landingUrl: null,
+        updatedAt: new Date().toISOString(),
+      },
+      figureImages: [],
+    });
+    const read = buildDeterministicDeepRead(paper, prepared, '铜催化', true);
+    expect(read.claims.some((claim) => claim.evidence.includes('UNIQUEPAGE11TOKEN'))).toBe(true);
+    expect(read.scannedPages).toContain(2);
+    expect(read.figurePages).toContain(3);
+    expect(read.caveat).toContain('未调用模型');
+    expect(read.caveat).toContain('扫描页');
   });
 
   it('prefers method and result pages when choosing what to send', () => {
