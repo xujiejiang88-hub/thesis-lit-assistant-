@@ -598,6 +598,7 @@ export default function App() {
             bridgeEngine={bridge.engine}
             prompts={settings.prompts}
             email={settings.mailto}
+            deepReadLimits={{ maxPages: settings.deepReadMaxPages, maxImages: settings.deepReadMaxImages }}
             libraryPapers={libraryPapers}
             libraryImports={libraryImports}
             onSettings={() => setSettingsOpen(true)}

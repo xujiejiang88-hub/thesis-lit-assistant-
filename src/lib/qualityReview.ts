@@ -1,3 +1,4 @@
+import { quotableFromReads } from './deepRead';
 import { askJson } from './llm';
 import { clip, objectOf } from './llmJson';
 import { projectReferences, screenedPapers, type Project } from './pipelineModel';
@@ -221,7 +222,7 @@ export function runDeterministicQualityReview(project: Project): QualityReport {
   // 5) Check Results & Discussion claims against hard evidence gate
   if (project.results?.claims.length) {
     for (const [idx, claim] of project.results.claims.entries()) {
-      const checkedClaim = claimCitation(claim, refs);
+      const checkedClaim = claimCitation(claim, refs, quotableFromReads(project.deepReads));
       if (!checkedClaim.supported) {
         issues.push({
           id: nextId('claim-unsup'),
@@ -232,7 +233,7 @@ export function runDeterministicQualityReview(project: Project): QualityReport {
           detail:
             checkedClaim.gateStatus === 'contrasted'
               ? '该论断仅有对照/相反文献，缺少直接支持文献，已标为「仅对照 · 无文献支撑」。'
-              : '该讨论论断未匹配到经摘要逐字核验的支持文献，已标为「无文献支撑」。',
+              : '该讨论论断未匹配到经摘要或已读全文逐字核验的支持文献，已标为「无文献支撑」。',
           honestGuidance: '请补充检索真实文献支持该解释，或在正文中明确写明其为待进一步验证的推测。',
           resolved: false,
         });

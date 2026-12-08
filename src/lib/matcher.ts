@@ -3,6 +3,7 @@ import { askJson, complete, type LlmPart } from './llm';
 import { extractJson, objectOf } from './llmJson';
 import { batches, delay } from './network';
 import { projectSearch } from './pipeline';
+import { quotableFromReads } from './deepRead';
 import { paperEvidence } from './pipelineAi';
 import { projectReferences, type Project } from './pipelineModel';
 import { supportsVision, type LlmConfig } from './providers';
@@ -38,14 +39,26 @@ async function organize(project: Project, config: LlmConfig, signal: AbortSignal
   return parseResults(objectOf(extractJson(response)));
 }
 
-async function matchBatch(config: LlmConfig, claims: ResultClaim[], papers: Paper[], signal: AbortSignal) {
+async function matchBatch(
+  config: LlmConfig,
+  claims: ResultClaim[],
+  papers: Paper[],
+  signal: AbortSignal,
+  extras: Readonly<Record<string, string>>,
+) {
   const input = await askJson(config,
-    '只匹配对论断有直接证据的摘要。不得凭题名、相似主题或其他文献推断结论。支持为 supports，相反或能解释边界条件的结果为 contrasts。逐字抄录对应摘要里足以支撑判断的连续短句，quote 不得翻译、拼接或改写。没有直接证据就省略该论断，每条论断在本批最多给 3 个强证据。返回 {"matches":[{"claim":1,"paper":1,"relation":"supports","quote":"原文连续短句","reason":"中文说明"}]}。',
+    '只匹配对论断有直接证据的摘要或已读全文节选。不得凭题名、相似主题或其他文献推断结论。支持为 supports，相反或能解释边界条件的结果为 contrasts。逐字抄录对应摘要或已读全文节选里足以支撑判断的连续短句，quote 不得翻译、拼接或改写。没有直接证据就省略该论断，每条论断在本批最多给 3 个强证据。返回 {"matches":[{"claim":1,"paper":1,"relation":"supports","quote":"原文连续短句","reason":"中文说明"}]}。',
     { claims: claims.map((claim, index) => ({ n: index + 1, statement: claim.statement })),
-      papers: papers.map((paper, index) => paperEvidence(paper, index + 1)) },
+      papers: papers.map((paper, index) => {
+        const excerpt = extras[paper.id];
+        return {
+          ...paperEvidence(paper, index + 1),
+          ...(excerpt ? { 已读全文节选: excerpt.slice(0, 1500) } : {}),
+        };
+      }) },
     5500, signal);
   if (!Array.isArray(input.matches)) throw new Error('模型未返回可核验的文献匹配结果。');
-  return checkMatches(input.matches, claims.length, papers);
+  return checkMatches(input.matches, claims.length, papers, extras);
 }
 
 function addMatches(claim: ResultClaim, incoming: EvidenceMatch[]) {
@@ -64,6 +77,7 @@ export async function matchResults(
   signal.throwIfAborted();
   progress('正在整理资料和提取论断');
   const results = await organize(project, config, signal);
+  const extras = quotableFromReads(project.deepReads);
   const corpus = new Map<string, Paper>();
   const doiIds = new Map<string, string>();
   function register(paper: Paper): Paper {
@@ -86,7 +100,7 @@ export async function matchResults(
   for (const [index, batch] of corpusBatches.entries()) {
     signal.throwIfAborted();
     progress(`匹配项目文献 · ${index + 1}/${corpusBatches.length} 批`);
-    const found = await matchBatch(config, results.claims, batch, signal);
+    const found = await matchBatch(config, results.claims, batch, signal, extras);
     results.claims.forEach((claim, i) => addMatches(claim, found.get(i + 1) ?? []));
   }
 
@@ -116,7 +130,7 @@ export async function matchResults(
           return true;
         });
         for (const batch of batches(candidates, 8)) {
-          const found = await matchBatch(config, [claim], batch, signal);
+          const found = await matchBatch(config, [claim], batch, signal, extras);
           addMatches(claim, found.get(1) ?? []);
         }
       } catch (error) {
@@ -131,7 +145,7 @@ export async function matchResults(
   // against the verified corpus abstracts so no invented paper or unverified quote persists.
   const corpusList = [...corpus.values()];
   for (const claim of results.claims) {
-    const verified = claimCitation(claim, corpusList);
+    const verified = claimCitation(claim, corpusList, extras);
     claim.matches = verified.matches.map(({ paperId, relation, quote, reason }) => ({
       paperId,
       relation,

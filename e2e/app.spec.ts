@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { buildPdfPages, buildSimplePdf } from '../src/lib/simplePdf';
 
 test.beforeEach(async ({ page }) => {
   // Deterministic tests: intercept any non-local requests.
@@ -353,6 +354,127 @@ test('supports post-search sort/filter, citation count label (no fake IF), and S
 
   await page.getByTestId('post-filter-reset').click();
   await expect(page.getByTestId('paper-card')).toHaveCount(7);
+});
+
+test('deep-reads a mocked OA PDF and an uploaded PDF without calling an AI', async ({ page }) => {
+  const oaPdf = buildSimplePdf('Faradaic efficiency reached 64 percent.');
+  const uploadedPdf = buildSimplePdf('Uploaded cathode stability exceeded 80 hours in the test.');
+  await page.route('https://api.openalex.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      results: [{
+        id: 'https://openalex.org/Wdeep1',
+        doi: 'https://doi.org/10.1000/deep-read',
+        display_name: 'Oxide-derived copper for ethylene',
+        publication_year: 2024,
+        cited_by_count: 12,
+        open_access: { is_oa: true, oa_url: 'https://oa.example.org/landing' },
+        best_oa_location: {
+          is_oa: true,
+          pdf_url: 'https://oa.example.org/sample.pdf',
+          landing_page_url: 'https://oa.example.org/landing',
+        },
+        authorships: [{ author: { display_name: 'Ada Lovelace' } }],
+        abstract_inverted_index: { Copper: [0], catalysts: [1] },
+      }],
+    }),
+  }));
+  await page.route('https://oa.example.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/pdf',
+    body: Buffer.from(oaPdf),
+  }));
+
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('铜基催化剂乙烯选择性');
+  await page.getByTestId('pipeline-start-btn').click();
+  await expect(page.getByTestId('stage-panel-1')).toBeVisible();
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(page.getByTestId('deep-read-paper')).toContainText('Oxide-derived copper for ethylene');
+  const panelAfterList = await page.evaluate(() => {
+    const list = document.querySelector('[data-testid="workflow-paper-list"]');
+    const panel = document.querySelector('[data-testid="deep-read-panel"]');
+    const links = document.querySelector('[data-testid="workflow-open-scholar"]');
+    if (!list || !panel || !links) return false;
+    const listBeforePanel = (list.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const linksBeforeList = (links.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    return listBeforePanel && linksBeforeList;
+  });
+  expect(panelAfterList).toBe(true);
+  await page.getByTestId('workflow-paper-list').locator('input[type="checkbox"]').first().uncheck();
+  await expect(page.getByTestId('deep-read-panel')).toContainText('先在上方勾选要引用的文献');
+  await page.getByTestId('workflow-paper-list').locator('input[type="checkbox"]').first().check();
+  await expect(page.getByTestId('deep-read-paper')).toBeVisible();
+
+  await page.getByTestId('deep-read-toggle').check();
+  await page.getByTestId('deep-read-run').click();
+  await expect(page.getByTestId('deep-read-card')).toContainText('64 percent', { timeout: 20_000 });
+  await expect(page.getByTestId('deep-read-card')).toContainText('未调用模型');
+
+  await page.getByTestId('deep-read-upload').setInputFiles({
+    name: 'library-copy.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(uploadedPdf),
+  });
+  await expect(page.getByTestId('deep-read-paper')).toContainText('library-copy.pdf');
+  await page.getByTestId('deep-read-run').click();
+  await expect(page.getByTestId('deep-read-card')).toContainText('80 hours', { timeout: 20_000 });
+  await expect(page.getByTestId('deep-read-card')).not.toContainText('64 percent');
+
+  await page.getByTestId('theme-dark').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.getByTestId('deep-read-card')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+});
+
+test('chunks a long PDF and labels scanned and figure pages when the model is not called', async ({ page }) => {
+  const longPdf = buildPdfPages([
+    'Introduction to copper catalysts for ethylene.',
+    null,
+    'Fig. 1 copper selectivity versus potential for the foil.',
+    ...Array.from({ length: 7 }, () => 'Background sentence about the reactor setup and electrodes.'),
+    'UNIQUEPAGE11TOKEN copper foil baseline remained unchanged throughout.',
+    'Conclusion sentence about the copper cathode stability.',
+  ]);
+  await page.route('https://api.openalex.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      results: [{
+        id: 'https://openalex.org/Wlong1',
+        doi: 'https://doi.org/10.1000/long-read',
+        display_name: 'Long copper cathode study',
+        publication_year: 2023,
+        cited_by_count: 4,
+        authorships: [{ author: { display_name: 'Grace Hopper' } }],
+      }],
+    }),
+  }));
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('铜阴极长文阅读');
+  await page.getByTestId('pipeline-start-btn').click();
+  await expect(page.getByTestId('stage-panel-1')).toBeVisible();
+  await expect(page.getByTestId('deep-read-estimate')).toContainText('40');
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(page.getByTestId('deep-read-paper')).toContainText('Long copper cathode study');
+  await page.getByTestId('deep-read-toggle').check();
+  await page.getByTestId('deep-read-upload').setInputFiles({
+    name: 'long-scan.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(longPdf),
+  });
+  await expect(page.getByTestId('deep-read-paper')).toContainText('long-scan.pdf');
+  await page.getByTestId('deep-read-run').click();
+  const card = page.getByTestId('deep-read-card');
+  await expect(card).toContainText('UNIQUEPAGE11TOKEN', { timeout: 20_000 });
+  await expect(card).toContainText('扫描页');
+  await expect(card).toContainText('p.2');
+  await expect(card).toContainText('图表页');
+  await expect(card).toContainText('未调用模型');
+  await expect(card).toContainText('12/12');
 });
 
 test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-edit controls, honest review, and dual exports', async ({ page }) => {

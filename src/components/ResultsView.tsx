@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { useProjects } from '../hooks/useProjects';
 import { useI18n } from '../i18n';
+import { quotableFromReads } from '../lib/deepRead';
 import { matchResults } from '../lib/matcher';
 import { projectReferences } from '../lib/pipelineModel';
 import type { LlmConfig } from '../lib/providers';
@@ -212,7 +213,7 @@ export function ResultsView({ workspace, config, email, onProject, onSettings }:
           </label>
           <h3>{t('resultsViewDiscussionTitle')}</h3>
           {(() => {
-            const gate = summarizeEvidenceGate(project.results.claims, references);
+            const gate = summarizeEvidenceGate(project.results.claims, references, quotableFromReads(project.deepReads));
             return (
               <p
                 className={gate.supported === gate.total ? 'callout ok' : 'callout warn'}
@@ -227,7 +228,7 @@ export function ResultsView({ workspace, config, email, onProject, onSettings }:
             );
           })()}
           {project.results.claims.map((claim, index) => {
-            const citation = claimCitation(claim, references);
+            const citation = claimCitation(claim, references, quotableFromReads(project.deepReads));
             const badgeClass = citation.supported ? 'badge oa' : 'badge unsupported';
             const badgeLabel = citation.supported
               ? t('claimSupportedBadge')

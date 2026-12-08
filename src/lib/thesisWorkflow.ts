@@ -584,7 +584,7 @@ export async function runThesisWorkflow(
         await announce(`正在通过 ${backend} 生成中文毕业论文结构排版与 GB/T 7714 引文校订…`);
         const instruction = composeStageInstruction({
           coreContract:
-            '按中文毕业论文标准结构（题目、中文摘要、3-5个关键词、分节正文如 1 引言、2 文献综述、3 研究材料与方法、4 结果与讨论、5 结论与展望）组织与校订文稿。严格只依据提供的原始材料与真实文献编号 [1]..[N] 撰写；严禁编造论文、作者、DOI 或未出现的实验数据；不要输出参考文献表（由程序按 GB/T 7714 自动生成）。同时列出具体的术语/逻辑/格式校订说明。返回 JSON：{"title":"中文论文题目","abstractZh":"200-350字中文摘要","keywordsZh":["关键词1","关键词2","关键词3"],"sections":[{"heading":"1 引言与研究背景","paragraphs":["正文段落 [1]"]}],"corrections":["校订说明1"]}',
+            '按中文毕业论文标准结构（题目、中文摘要、3-5个关键词、分节正文如 1 引言、2 文献综述、3 研究材料与方法、4 结果与讨论、5 结论与展望）组织与校订文稿。严格只依据提供的原始材料与真实文献编号 [1]..[N] 撰写；严禁编造论文、作者、DOI 或未出现的实验数据。若某篇提供了 deepRead，方法、数据和局限只能来自该精读，并在 corrections 中注明其阅读范围；没有 deepRead 的文献只能使用摘要。不要输出参考文献表（由程序按 GB/T 7714 自动生成）。返回 JSON：{"title":"中文论文题目","abstractZh":"200-350字中文摘要","keywordsZh":["关键词1","关键词2","关键词3"],"sections":[{"heading":"1 引言与研究背景","paragraphs":["正文段落 [1]"]}],"corrections":["校订说明1"]}',
           stage: 'typeset',
           prompts: options?.prompts,
           steering,
@@ -599,13 +599,30 @@ export async function runThesisWorkflow(
               topic: project.topic.slice(0, 800),
               ingest: wf.ingest,
               materials: project.materials.map((m) => ({ name: m.name, text: m.text.slice(0, 3000) })),
-              papers: refs.slice(0, SELECT_LIMIT).map((paper, idx) => ({
-                n: idx + 1,
-                title: paper.title.slice(0, 300),
-                year: paper.year,
-                venue: paper.venue.slice(0, 150),
-                abstract: paper.abstract.slice(0, 1000),
-              })),
+              papers: refs.slice(0, SELECT_LIMIT).map((paper, idx) => {
+                const deep = project.deepReads?.[paper.id];
+                return {
+                  n: idx + 1,
+                  title: paper.title.slice(0, 300),
+                  year: paper.year,
+                  venue: paper.venue.slice(0, 150),
+                  readBasis: deep?.basis ?? (paper.abstract.trim() ? 'abstract' : 'title-only'),
+                  abstract: paper.abstract.slice(0, deep ? 500 : 1000),
+                  ...(deep
+                    ? {
+                        deepRead: {
+                          source: deep.sourceLabel,
+                          methods: deep.methods.slice(0, 500),
+                          keyResults: deep.keyResults.slice(0, 4),
+                          limitations: deep.limitations.slice(0, 300),
+                          relation: deep.relation,
+                          relationDetail: deep.relationDetail.slice(0, 400),
+                          caveat: deep.caveat.slice(0, 240),
+                        },
+                      }
+                    : {}),
+                };
+              }),
             },
             10_000,
             signal,

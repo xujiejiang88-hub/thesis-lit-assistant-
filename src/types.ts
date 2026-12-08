@@ -74,3 +74,64 @@ export interface DeepNote {
   updatedAt: string;
   userEdited?: boolean;
 }
+
+export type ReadBasis = 'title-only' | 'abstract' | 'full-text' | 'full-text+figures';
+
+export interface LocatedClaim {
+  text: string;
+  /** Verbatim span from extracted text, or the model's OCR line for an image-read page. */
+  evidence: string;
+  location: string;
+  kind: 'method' | 'result' | 'limitation' | 'support' | 'contrast';
+  /** True when the evidence comes from a rendered page image, not the text layer. */
+  imageDerived?: boolean;
+}
+
+export interface DeepRead {
+  basis: ReadBasis;
+  sourceKind: 'none' | 'abstract' | 'oa-pdf' | 'upload';
+  sourceLabel: string;
+  pageCount: number | null;
+  methods: string;
+  keyResults: Array<{ text: string; location: string; evidence: string }>;
+  limitations: string;
+  relation: 'supports' | 'contrasts' | 'background' | 'unclear';
+  relationDetail: string;
+  claims: LocatedClaim[];
+  figureNotes: Array<{ caption: string; page: number | null; sentToModel: boolean }>;
+  /** Text of the pages that were processed, used to verify quotes. Empty when only the abstract was read. */
+  sourceText: string;
+  pagesRead?: number;
+  chunkCount?: number;
+  /** True when the page cap stopped the read before the last page of the file. */
+  truncated?: boolean;
+  scannedPages?: number[];
+  figurePages?: number[];
+  missingFullText: boolean;
+  oaPdfUrl: string | null;
+  landingUrl: string | null;
+  caveat: string;
+  updatedAt: string;
+  userEdited?: boolean;
+}
+
+export interface UploadedFigure {
+  dataUrl: string;
+  caption: string;
+}
+
+export interface StoredFullText {
+  sourceKind: 'oa-pdf' | 'upload';
+  sourceLabel: string;
+  text: string;
+  pages: Array<{ page: number; text: string }>;
+  figureCaptions: Array<{ page: number | null; caption: string }>;
+  oaPdfUrl: string | null;
+  landingUrl: string | null;
+  /** Page count of the PDF file, which can be higher than `pages.length` when the cap truncates it. */
+  pageCount?: number | null;
+  truncated?: boolean;
+  /** Pages whose content stream paints an image. Used to plan vision pages without the PDF bytes. */
+  imageOpPages?: number[];
+  updatedAt: string;
+}

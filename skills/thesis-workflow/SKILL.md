@@ -92,11 +92,18 @@ Agents running inside or alongside this repository can reuse these open endpoint
   3. Fetch enabled open APIs, merge with imported references respecting source priority, deduplicate by normalized DOI, and allow sorting by **relevance**, **year (new→old / old→new)**, or **citation count (`被引次数`)**.
   4. Screen/rank candidates (up to 20 selected by default), protecting any user-toggled or reordered items (`userOverride`).
   5. Optionally enrich selected DOIs with legal OA links via Unpaywall when `mailto` is set.
-- **Output**: Verified `sources.json` (numbered `1..N`), source badges, DOI/OA links.
+  6. **Deep-read (user chooses which included papers)**:
+     - Read a legal OA PDF automatically when OpenAlex `best_oa_location`, Unpaywall, arXiv, or PMC provides one.
+     - Or read a PDF and figure images the user uploads (they obtained them legally, for example via their library).
+     - Extract text in the client (pdf.js, Apache-2.0) for the whole PDF in chunks, up to a configurable page cap (default 40). Scanned pages and figure/table pages are rendered to JPEG and sent only when the model accepts images; label those notes `page image (model-read)` with the page number. Text-only models must be told those pages were not OCR'd. Do not use native PDF file-upload APIs; this stack speaks chat completions, which accepts images rather than PDF files.
+     - For each paper record methods, key results with page or figure locations, limitations, and whether it supports or contrasts the user's work. Every model claim must include a verbatim span that occurs in the text actually read. Drop claims that fail that check.
+     - If no full text can be fetched (CORS, HTML landing page, or no OA PDF), fall back to the abstract, say so, and point the user to upload a PDF or open the publisher/OA link.
+     - Never use Sci-Hub, LibGen, or other pirate hosts. Never log in to CNKI or Google Scholar.
+- **Output**: Verified `sources.json` (numbered `1..N`), source badges, DOI/OA links, and optional per-paper deep-read notes.
 
 ### Stage 3 — Typesetting / Citations / Corrections (Chinese Thesis Structure + GB/T 7714)
 
-- **Input**: Stage 1 normalized materials + Stage 2 verified `sources.json`.
+- **Input**: Stage 1 normalized materials + Stage 2 verified `sources.json`. When a deep-read exists, prefer its verified text over the abstract and keep its source label: abstract, how many pages were processed, and whether page images were actually sent. Later pages were skipped only when the page cap truncated the file. Papers without a deep-read stay abstract-only.
 - **Work**:
   1. Draft or revise a Chinese thesis-structured manuscript:
      - Title, 中文摘要 (Abstract), 关键词 (Keywords)
