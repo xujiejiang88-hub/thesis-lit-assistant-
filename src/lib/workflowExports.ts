@@ -1,4 +1,5 @@
 import { formatBibTeXList } from './bibtex';
+import { quotableFromReads, readingSummary } from './deepRead';
 import { formatGbtList } from './gbt7714';
 import { projectReferences, screenedPapers, type Project } from './pipelineModel';
 import { exportSlidesPptx } from './pptxExport';
@@ -60,6 +61,10 @@ export function buildFormalThesisMarkdown(project: Project): string {
   const verifiedBody = rawBody ? verifyReview(rawBody, selected.length ? selected : refs).text : '';
 
   const parts: string[] = [`# ${title}`];
+  const readNotes = refs
+    .map((paper, index) => `[${index + 1}] ${readingSummary(project.deepReads?.[paper.id])}`)
+    .filter((line) => !line.includes('未做深度阅读'));
+  if (readNotes.length) parts.push(`## 深度阅读范围\n\n${readNotes.join('\n')}`);
 
   if (wf.thesis?.abstractZh.trim()) {
     parts.push(`## 摘要\n\n${wf.thesis.abstractZh.trim()}`);
@@ -73,7 +78,7 @@ export function buildFormalThesisMarkdown(project: Project): string {
     const cleanedBody = verifiedBody.replace(/^#\s+[^\n]+\n*/, '').trim();
     if (cleanedBody) parts.push(cleanedBody);
   } else if (project.results) {
-    parts.push(resultsMarkdown(project.results, refs));
+    parts.push(resultsMarkdown(project.results, refs, quotableFromReads(project.deepReads)));
   } else if (wf.ingest?.candidateFindings.length) {
     parts.push(
       `## 阶段性研究要点（来自已整理原始材料）\n\n${wf.ingest.candidateFindings.map((f) => `- ${f}`).join('\n')}`,
@@ -172,7 +177,7 @@ export async function buildFormalThesisDocx(project: Project): Promise<Blob> {
     );
   }
 
-  const bodySource = verifiedBody || (project.results ? resultsMarkdown(project.results, refs) : '');
+  const bodySource = verifiedBody || (project.results ? resultsMarkdown(project.results, refs, quotableFromReads(project.deepReads)) : '');
   for (const line of bodySource.split(/\r?\n/)) {
     if (!line.trim()) continue;
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
@@ -420,6 +425,7 @@ export function buildContinuationPrompt(project: Project, leftoverIssues: readon
     '',
     '【已有基础】',
     `- 已核验真实文献：${refs.length} 篇（编号 [1]–[${refs.length}]，见 ai-handoff.json 的 sources 字段）`,
+    ...refs.map((paper, index) => `- [${index + 1}] ${readingSummary(project.deepReads?.[paper.id])}`),
     `- 当前论文大纲：${parsed?.sections.map((s) => s.heading).join(' / ') || '尚未分节'}`,
     `- 已整理图表：${wf.tables.length} 张三线表、${wf.figures.length} 幅图、${wf.slides.length} 页答辩 PPT 提纲`,
     '',
@@ -474,7 +480,7 @@ export function buildAiHandoffJson(project: Project): AiHandoffPackage {
   });
 
   const evidenceLinkedClaims = (project.results?.claims ?? []).map((claim) => {
-    const checked = claimCitation(claim, refs);
+    const checked = claimCitation(claim, refs, quotableFromReads(project.deepReads));
     return {
       statement: claim.statement,
       gateStatus: checked.gateStatus,

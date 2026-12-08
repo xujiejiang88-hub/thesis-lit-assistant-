@@ -33,6 +33,8 @@ import {
 import { formatRis } from '../lib/ris';
 import { sortPapers } from '../lib/search';
 import { safeHttpUrl } from '../lib/text';
+import { analyzeReading, prepareReading, storedFromUpload } from '../lib/deepRead';
+import { isPdfBytes } from '../lib/fullText';
 import { generateAiSearchRecommendation, runThesisWorkflow } from '../lib/thesisWorkflow';
 import { renderChartSvg, svgToDataUrl } from '../lib/visuals';
 import {
@@ -62,7 +64,7 @@ import {
   type WorkflowStageId,
   type WorkflowTable,
 } from '../lib/workflowModel';
-import type { Paper, PaperSummary, SortKey } from '../types';
+import type { DeepRead, Paper, PaperSummary, ReadBasis, SortKey } from '../types';
 import { Button } from './Button';
 
 type Workspace = ReturnType<typeof useProjects>;
@@ -143,6 +145,8 @@ export function ThesisWorkflowView({
   const [sectionPrompts, setSectionPrompts] = useState<Record<number, string>>({});
   const [itemBusy, setItemBusy] = useState<string | null>(null);
   const [itemError, setItemError] = useState('');
+  const [deepPick, setDeepPick] = useState<string[]>([]);
+  const [figureUploads, setFigureUploads] = useState<Record<string, { dataUrl: string; caption: string }[]>>({});
   const [exportBusy, setExportBusy] = useState('');
   const [exportNotice, setExportNotice] = useState('');
   const [steeringInput, setSteeringInput] = useState<string | null>(null);
@@ -378,6 +382,122 @@ export function ThesisWorkflowView({
     }
   }
 
+  const basisLabel = (basis: ReadBasis) => {
+    if (basis === 'full-text+figures') return t('wfDeepBasisFigures');
+    if (basis === 'full-text') return t('wfDeepBasisFull');
+    if (basis === 'abstract') return t('wfDeepBasisAbstract');
+    return t('wfDeepBasisTitle');
+  };
+
+  async function uploadDeepPdf(paperId: string, file: File) {
+    if (file.size > 12_000_000) {
+      setItemError(t('wfDeepReadPdfTooBig'));
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isPdfBytes(bytes)) {
+      setItemError(t('wfDeepReadNotPdf'));
+      return;
+    }
+    setItemBusy(`pdf:${paperId}`);
+    setItemError('');
+    try {
+      const stored = await storedFromUpload(file.name, bytes);
+      edit((current) => {
+        const reads = { ...(current.deepReads ?? {}) };
+        delete reads[paperId];
+        return {
+          ...current,
+          fullTexts: { ...(current.fullTexts ?? {}), [paperId]: stored },
+          deepReads: reads,
+        };
+      });
+    } catch (error) {
+      setItemError(error instanceof Error ? error.message : t('wfDeepReadNotPdf'));
+    } finally {
+      setItemBusy(null);
+    }
+  }
+
+  function uploadDeepFigure(paperId: string, file: File) {
+    if (!/^image\/(?:png|jpeg|webp)$/.test(file.type)) {
+      setItemError(t('wfDeepReadFigureType'));
+      return;
+    }
+    if (file.size > 200_000) {
+      setItemError(t('wfDeepReadFigureTooBig'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      setFigureUploads((prev) => {
+        const next = [...(prev[paperId] ?? []), { dataUrl, caption: file.name }].slice(-2);
+        return { ...prev, [paperId]: next };
+      });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runDeepReads() {
+    if (!project || anyBusy || deepPick.length === 0) return;
+    const ids = [...deepPick];
+    setItemBusy('deep-read');
+    setItemError('');
+    try {
+      await execute(async (current, signal, save) => {
+        let next = current;
+        for (const id of ids) {
+          signal.throwIfAborted();
+          const paper = next.papers.find((item) => item.id === id);
+          if (!paper) continue;
+          setLiveAction(t('wfDeepReadRunning', { title: paper.title.slice(0, 36) }));
+          const images = figureUploads[id] ?? [];
+          const prepared = await prepareReading({
+            paper,
+            email,
+            stored: next.fullTexts?.[id] ?? null,
+            figureImages: images,
+            signal,
+          });
+          const read = await analyzeReading({
+            config,
+            topic: next.topic,
+            paper,
+            prepared,
+            figureImages: images,
+            userFindings: ensureWorkflow(next).ingest?.candidateFindings ?? [],
+            signal,
+          });
+          next = await save({
+            ...next,
+            fullTexts: prepared.stored ? { ...(next.fullTexts ?? {}), [id]: prepared.stored } : next.fullTexts,
+            deepReads: { ...(next.deepReads ?? {}), [id]: read },
+          });
+        }
+      });
+    } catch (error) {
+      setItemError(error instanceof Error ? error.message : t('wfDeepReadFailed'));
+    } finally {
+      setItemBusy(null);
+      setLiveAction('');
+    }
+  }
+
+  function patchDeepRead(paperId: string, patch: Partial<DeepRead>) {
+    edit((current) => {
+      const existing = current.deepReads?.[paperId];
+      if (!existing) return current;
+      return {
+        ...current,
+        deepReads: {
+          ...(current.deepReads ?? {}),
+          [paperId]: { ...existing, ...patch, userEdited: true, updatedAt: new Date().toISOString() },
+        },
+      };
+    });
+  }
+
   async function runEvidenceMatching() {
     if (!project || anyBusy) return;
     if (!config.apiKey.trim()) {
@@ -417,6 +537,7 @@ export function ThesisWorkflowView({
           config,
           topic: current.topic,
           paper,
+          oaText: current.fullTexts?.[paper.id]?.text,
           prompts,
           steering: steeringRef.current,
           signal,
@@ -1430,6 +1551,140 @@ export function ThesisWorkflowView({
                   <Button onClick={onImport}>{t('pipelineBtnImport')}</Button>
                 </div>
                 <p className="help external-note">{t('externalSearchNote')}</p>
+              </div>
+
+              <div className="stage-record" data-testid="deep-read-panel">
+                <h4>{t('wfDeepReadTitle')}</h4>
+                <p className="help">{t('wfDeepReadHelp')}</p>
+                {selected.length === 0 ? (
+                  <p className="help">{t('wfDeepReadNeedSelection')}</p>
+                ) : (
+                  <>
+                    <div className="actions">
+                      <Button disabled={anyBusy} onClick={() => setDeepPick(selected.map((paper) => paper.id))}>
+                        {t('wfDeepReadSelectAll')}
+                      </Button>
+                      <Button disabled={anyBusy} onClick={() => setDeepPick([])}>
+                        {t('wfDeepReadClear')}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        data-testid="deep-read-run"
+                        disabled={anyBusy || deepPick.length === 0}
+                        onClick={() => void runDeepReads()}
+                      >
+                        {itemBusy === 'deep-read' ? t('wfDeepReadRunningShort') : t('wfDeepReadRun', { count: deepPick.length })}
+                      </Button>
+                    </div>
+                    {selected.map((paper) => {
+                      const read = project.deepReads?.[paper.id];
+                      const stored = project.fullTexts?.[paper.id];
+                      const pdfLink = safeHttpUrl(read?.oaPdfUrl ?? stored?.oaPdfUrl ?? paper.pdfUrl ?? null);
+                      const landing = safeHttpUrl(read?.landingUrl ?? stored?.landingUrl ?? paper.oaUrl ?? paper.recordUrl ?? null);
+                      return (
+                        <article key={paper.id} className="stage-record" data-testid="deep-read-paper">
+                          <label className="check">
+                            <input
+                              type="checkbox"
+                              data-testid="deep-read-toggle"
+                              checked={deepPick.includes(paper.id)}
+                              disabled={anyBusy}
+                              onChange={(event) => {
+                                const checked = event.target.checked;
+                                setDeepPick((prev) => (checked ? [...prev, paper.id] : prev.filter((id) => id !== paper.id)));
+                              }}
+                            />
+                            <span>
+                              <strong>{paper.title}</strong>
+                              <small className="meta-num">
+                                {read ? basisLabel(read.basis) : stored ? t('wfDeepReadExtracted', { name: stored.sourceLabel }) : t('wfDeepReadNotRun')}
+                                {read?.missingFullText ? ` · ${t('wfDeepReadMissing')}` : ''}
+                              </small>
+                            </span>
+                          </label>
+                          <div className="actions">
+                            <label className="field">
+                              {t('wfDeepReadUploadPdf')}
+                              <input
+                                type="file"
+                                accept="application/pdf,.pdf"
+                                data-testid="deep-read-upload"
+                                disabled={anyBusy}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  event.target.value = '';
+                                  if (file) void uploadDeepPdf(paper.id, file);
+                                }}
+                              />
+                            </label>
+                            <label className="field">
+                              {t('wfDeepReadUploadFigure')}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                data-testid="deep-read-figure"
+                                disabled={anyBusy}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  event.target.value = '';
+                                  if (file) uploadDeepFigure(paper.id, file);
+                                }}
+                              />
+                            </label>
+                            {pdfLink ? (
+                              <a className="btn ghost" href={pdfLink} target="_blank" rel="noreferrer">
+                                {t('wfDeepReadOpenPdf')}
+                              </a>
+                            ) : null}
+                            {landing && landing !== pdfLink ? (
+                              <a className="btn ghost" href={landing} target="_blank" rel="noreferrer">
+                                {t('wfDeepReadOpenLanding')}
+                              </a>
+                            ) : null}
+                          </div>
+                          {(figureUploads[paper.id]?.length ?? 0) > 0 ? (
+                            <p className="help">{t('wfDeepReadFiguresReady', { count: figureUploads[paper.id]!.length })}</p>
+                          ) : null}
+                          {read ? (
+                            <div data-testid="deep-read-card">
+                              <p className="callout warn">{read.caveat}</p>
+                              <label className="field">
+                                {t('wfDeepReadMethods')}
+                                <textarea
+                                  rows={2}
+                                  value={read.methods}
+                                  disabled={anyBusy}
+                                  onChange={(event) => patchDeepRead(paper.id, { methods: event.target.value })}
+                                />
+                              </label>
+                              <label className="field">
+                                {t('wfDeepReadRelation')}
+                                <textarea
+                                  rows={2}
+                                  value={read.relationDetail}
+                                  disabled={anyBusy}
+                                  onChange={(event) => patchDeepRead(paper.id, { relationDetail: event.target.value })}
+                                />
+                              </label>
+                              {read.keyResults.map((item, index) => (
+                                <p key={`${item.location}-${index}`}>
+                                  <span className="badge">{item.location}</span> {item.text}
+                                </p>
+                              ))}
+                              {read.claims.map((claim, index) => (
+                                <p key={`${claim.location}-${index}`}>
+                                  <span className="badge">{claim.location}</span> {claim.text}
+                                  {claim.evidence && claim.evidence !== claim.text ? <small> {claim.evidence}</small> : null}
+                                </p>
+                              ))}
+                              <p className="help">{read.limitations}</p>
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </>
+                )}
               </div>
 
               {/* Retrieved & Screened Papers */}

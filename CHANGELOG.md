@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Deep-read for papers the user chooses to cite. Legal OA PDFs (OpenAlex / Unpaywall / arXiv / PMC) and user-uploaded PDFs or figures can be read in the browser; each note says whether the source was an abstract, a full-text excerpt, or figures, and downstream drafting uses that note when it exists.
+
 ### Changed
 
 - After stage 1 of the 6-stage thesis workflow pauses, the next screen is literature search. An unfinished stage’s main button runs that stage instead of marking it done, and an empty query box shows the exact OpenAlex / Crossref fallback before anything is searched.

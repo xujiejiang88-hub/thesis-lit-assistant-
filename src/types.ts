@@ -74,3 +74,46 @@ export interface DeepNote {
   updatedAt: string;
   userEdited?: boolean;
 }
+
+export type ReadBasis = 'title-only' | 'abstract' | 'full-text' | 'full-text+figures';
+
+export interface LocatedClaim {
+  text: string;
+  /** Verbatim span from the text that was actually read. */
+  evidence: string;
+  location: string;
+  kind: 'method' | 'result' | 'limitation' | 'support' | 'contrast';
+}
+
+export interface DeepRead {
+  basis: ReadBasis;
+  sourceKind: 'none' | 'abstract' | 'oa-pdf' | 'upload';
+  sourceLabel: string;
+  pageCount: number | null;
+  methods: string;
+  keyResults: Array<{ text: string; location: string; evidence: string }>;
+  limitations: string;
+  relation: 'supports' | 'contrasts' | 'background' | 'unclear';
+  relationDetail: string;
+  claims: LocatedClaim[];
+  figureNotes: Array<{ caption: string; page: number | null; sentToModel: boolean }>;
+  /** Excerpt actually read, used to verify quotes. Empty for abstract-only reads. */
+  sourceText: string;
+  missingFullText: boolean;
+  oaPdfUrl: string | null;
+  landingUrl: string | null;
+  caveat: string;
+  updatedAt: string;
+  userEdited?: boolean;
+}
+
+export interface StoredFullText {
+  sourceKind: 'oa-pdf' | 'upload';
+  sourceLabel: string;
+  text: string;
+  pages: Array<{ page: number; text: string }>;
+  figureCaptions: Array<{ page: number | null; caption: string }>;
+  oaPdfUrl: string | null;
+  landingUrl: string | null;
+  updatedAt: string;
+}

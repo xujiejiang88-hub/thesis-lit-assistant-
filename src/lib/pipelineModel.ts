@@ -1,4 +1,4 @@
-import type { DeepNote, KeywordSuggestion, Paper, PaperSummary } from '../types';
+import type { DeepNote, DeepRead, KeywordSuggestion, Paper, PaperSummary, StoredFullText } from '../types';
 import type { CitationCheck } from './citations';
 import type { ResultsDraft, ResultMaterial } from './resultsModel';
 import { createDefaultWorkflow, type ThesisWorkflowState } from './workflowModel';
@@ -73,6 +73,10 @@ export interface Project {
   summaries: Record<string, PaperSummary>;
   deepNotes?: Record<string, DeepNote>;
   sectionNotes?: Record<string, DeepNote>;
+  /** Per-paper deep read of legal full text or an abstract-only fallback. */
+  deepReads?: Record<string, DeepRead>;
+  /** Extracted text from a legal OA PDF or a PDF the user uploaded. */
+  fullTexts?: Record<string, StoredFullText>;
   review: CitationCheck | null;
   oa: Record<string, { message: string; failed?: boolean }>;
   materials: ResultMaterial[];
@@ -87,7 +91,7 @@ export function newProject(topic: string, mode: Project['mode'], options: Pick<P
     stage: 0, status: 'ready', progress: '', activeAction: '', error: '', steering: '', overrides: {},
     queries: [], keywords: null,
     papers: [], excluded: [], searchedQueries: [], searchWarnings: [],
-    screening: [], summaries: {}, deepNotes: {}, sectionNotes: {}, review: null, oa: {},
+    screening: [], summaries: {}, deepNotes: {}, sectionNotes: {}, deepReads: {}, fullTexts: {}, review: null, oa: {},
     materials: [], results: null, resultPapers: [],
     workflow: createDefaultWorkflow(topic, options.useS2, options.includeImports, options.imports.length > 0),
   };
