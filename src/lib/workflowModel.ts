@@ -296,6 +296,56 @@ export function workflowStageIndex(stageId: WorkflowStageId): number {
   return WORKFLOW_STAGES.indexOf(stageId);
 }
 
+const FINISHED_STAGE_STATUS: ReadonlySet<WorkflowStageStatus> = new Set(['done', 'skipped']);
+
+export interface WorkflowPrimaryAction {
+  stageId: WorkflowStageId;
+  /** `continue` when the open stage is already finished and a later stage still needs attention. */
+  kind: 'run' | 'continue';
+}
+
+/**
+ * The prominent action for the stage the user is looking at.
+ * A finished stage moves forward. An unfinished stage runs itself,
+ * so "approve & continue" cannot mark a search that never ran as done.
+ */
+export function resolveWorkflowPrimaryAction(
+  wf: ThesisWorkflowState,
+  openStageId: WorkflowStageId,
+): WorkflowPrimaryAction {
+  if (!FINISHED_STAGE_STATUS.has(wf.stageStatuses[openStageId])) {
+    return { stageId: openStageId, kind: 'run' };
+  }
+  const openIdx = workflowStageIndex(openStageId);
+  for (let index = openIdx + 1; index < WORKFLOW_STAGES.length; index += 1) {
+    const stageId = WORKFLOW_STAGES[index]!;
+    if (!FINISHED_STAGE_STATUS.has(wf.stageStatuses[stageId])) {
+      return { stageId, kind: 'continue' };
+    }
+  }
+  return { stageId: openStageId, kind: 'run' };
+}
+
+/** Saved queries win. Otherwise the recommended queries, then the topic itself. */
+export function plannedSearchQueries(project: Pick<Project, 'queries' | 'topic' | 'workflow'>): string[] {
+  const saved = project.queries.map((item) => item.trim()).filter(Boolean);
+  const source = saved.length
+    ? saved
+    : (project.workflow?.searchPlan.recommendation?.suggestedQueries ?? [])
+        .map((item) => item.trim())
+        .filter(Boolean);
+  const unique = [...new Set(source)];
+  if (unique.length > 0) return unique.slice(0, 6);
+  const topic = project.topic.trim();
+  return topic ? [topic] : [];
+}
+
+/** Literature search has not produced a result the author can approve yet. */
+export function searchNeedsReview(wf: ThesisWorkflowState): boolean {
+  const status = wf.stageStatuses.search;
+  return !FINISHED_STAGE_STATUS.has(status) && status !== 'running';
+}
+
 export function hasWorkflowStageOverride(project: Project, stageId: WorkflowStageId): boolean {
   const wf = ensureWorkflow(project);
   if (wf.stageOverrides[stageId]) return true;

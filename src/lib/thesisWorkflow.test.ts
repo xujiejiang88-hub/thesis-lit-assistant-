@@ -17,8 +17,11 @@ import {
   buildHeuristicSearchRecommendation,
   ensureWorkflow,
   markWorkflowStageSkipped,
+  plannedSearchQueries,
   reorderSearchSources,
   resetWorkflowStage,
+  resolveWorkflowPrimaryAction,
+  WORKFLOW_STAGES,
 } from './workflowModel';
 // @ts-expect-error Portable zero-dep ESM CLI validator script
 import { auditDraftAndHandoff } from '../../skills/thesis-workflow/scripts/check-handoff.mjs';
@@ -126,6 +129,96 @@ describe('screening inclusion cap', () => {
       expect.arrayContaining(['new-0', 'new-1', 'new-2', 'new-3', 'new-4']),
     );
     expect(selected.filter((row) => row.paperId.startsWith('old-'))).toHaveLength(SELECT_LIMIT - 1 - 5);
+  });
+});
+
+describe('workflow stage handoff', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps an unfinished stage runnable and moves a finished stage forward', () => {
+    const project = newProject('锂离子电池正极材料改性', 'step', {
+      includeImports: false,
+      useS2: false,
+      imports: [],
+    });
+    const wf = ensureWorkflow(project);
+    expect(resolveWorkflowPrimaryAction(wf, 'ingest')).toEqual({ stageId: 'ingest', kind: 'run' });
+
+    wf.stageStatuses.ingest = 'done';
+    wf.stageStatuses.search = 'ready';
+    wf.currentStage = 1;
+    expect(resolveWorkflowPrimaryAction(wf, 'ingest')).toEqual({ stageId: 'search', kind: 'continue' });
+    expect(resolveWorkflowPrimaryAction(wf, 'search')).toEqual({ stageId: 'search', kind: 'run' });
+
+    wf.stageStatuses.search = 'failed';
+    expect(resolveWorkflowPrimaryAction(wf, 'ingest')).toEqual({ stageId: 'search', kind: 'continue' });
+
+    wf.stageStatuses.search = 'done';
+    wf.stageStatuses.typeset = 'ready';
+    expect(resolveWorkflowPrimaryAction(wf, 'search')).toEqual({ stageId: 'typeset', kind: 'continue' });
+
+    for (const id of WORKFLOW_STAGES) wf.stageStatuses[id] = 'done';
+    expect(resolveWorkflowPrimaryAction(wf, 'export')).toEqual({ stageId: 'export', kind: 'run' });
+  });
+
+  it('uses a saved query, otherwise the recommendation, otherwise the topic', () => {
+    const project = newProject('锂离子电池正极材料改性', 'step', {
+      includeImports: false,
+      useS2: false,
+      imports: [],
+    });
+    expect(plannedSearchQueries(project)).toEqual(['锂离子电池正极材料改性']);
+
+    const wf = ensureWorkflow(project);
+    wf.searchPlan.recommendation = {
+      ...wf.searchPlan.recommendation!,
+      suggestedQueries: ['lithium-ion cathode coating', 'lithium-ion cathode coating'],
+    };
+    project.workflow = wf;
+    expect(plannedSearchQueries(project)).toEqual(['lithium-ion cathode coating']);
+
+    project.queries = ['  amine CO2  ', '', 'copper catalyst'];
+    expect(plannedSearchQueries(project)).toEqual(['amine CO2', 'copper catalyst']);
+  });
+
+  it('sends the planned query when search starts with an empty box and no AI key', async () => {
+    const project = newProject('锂离子电池正极材料改性', 'step', {
+      includeImports: false,
+      useS2: false,
+      imports: [],
+    });
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(String(input));
+      seen.push(url.searchParams.get('search') || url.searchParams.get('query.bibliographic') || '');
+      if (url.hostname === 'api.openalex.org') return Response.json({ results: [] });
+      if (url.hostname === 'api.crossref.org') return Response.json({ message: { items: [] } });
+      throw new Error(`Unexpected fetch ${input}`);
+    }));
+
+    let saved = project;
+    await runThesisWorkflow(
+      project,
+      'search',
+      {
+        provider: 'grok',
+        baseUrl: 'https://api.x.ai/v1',
+        model: 'grok-4.7',
+        vision: false,
+        apiKey: '',
+      },
+      '',
+      new AbortController().signal,
+      async (next) => {
+        saved = structuredClone(next);
+        return saved;
+      },
+    );
+
+    expect(saved.queries).toEqual(['锂离子电池正极材料改性']);
+    expect(seen).toContain('锂离子电池正极材料改性');
+    expect(ensureWorkflow(saved).stageStatuses.search).toBe('failed');
+    expect(saved.error).toContain('尚未检索到文献');
   });
 });
 

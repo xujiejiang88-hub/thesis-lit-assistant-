@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { useProjects } from '../hooks/useProjects';
 import { useI18n, type MessageKey } from '../i18n';
 import { formatBibTeXList } from '../lib/bibtex';
@@ -49,8 +49,11 @@ import {
   hasWorkflowStageOverride,
   markWorkflowStageApproved,
   markWorkflowStageSkipped,
+  plannedSearchQueries,
   reorderSearchSources,
   resetWorkflowStage,
+  resolveWorkflowPrimaryAction,
+  searchNeedsReview,
   WORKFLOW_STAGES,
   type QualityIssueCategory,
   type WorkflowFigure,
@@ -146,6 +149,8 @@ export function ThesisWorkflowView({
 
   const pauseRequestedRef = useRef(false);
   const steeringRef = useRef('');
+  const stageAnchorRef = useRef<HTMLElement | null>(null);
+  const scrollReadyRef = useRef(false);
 
   const { project, projects, busy, loading, storageError, edit, execute } = workspace;
   const wf = project ? ensureWorkflow(project) : null;
@@ -237,7 +242,7 @@ export function ThesisWorkflowView({
     workspace.create(next);
     setInitialMaterials([]);
     setSteeringInput('');
-    setActivePanel('ingest');
+    setActivePanel(null);
     if (!prepareOnly) {
       void runFrom('ingest', { projectId: next.id });
     }
@@ -285,10 +290,20 @@ export function ThesisWorkflowView({
   }
 
   function approveAndContinue(stageId: WorkflowStageId) {
-    if (!project || anyBusy) return;
+    if (!project || !wf || anyBusy) return;
     setConfirmRerun(null);
+    const status = wf.stageStatuses[stageId];
+    if (status !== 'done' && status !== 'skipped') {
+      setActivePanel(stageId);
+      void runFrom(stageId, { singleStageOnly: project.mode === 'step' });
+      return;
+    }
     const idx = WORKFLOW_STAGES.indexOf(stageId);
     const nextId = WORKFLOW_STAGES[idx + 1];
+    if (nextId === 'search' && searchNeedsReview(wf)) {
+      setActivePanel('search');
+      return;
+    }
     void execute(async (snapshot, signal, save) => {
       const approved = await save({
         ...markWorkflowStageApproved(snapshot, stageId),
@@ -309,6 +324,24 @@ export function ThesisWorkflowView({
         pauseRequestedRef.current = false;
         setPauseQueued(false);
       }
+    });
+  }
+
+  function fillPlannedQueries() {
+    if (!project || anyBusy) return;
+    const queries = plannedSearchQueries(project);
+    if (!queries.length) return;
+    edit((current) => {
+      const currentWf = ensureWorkflow(current);
+      return {
+        ...current,
+        queries,
+        overrides: { ...getOverrides(current), queries: true },
+        workflow: {
+          ...currentWf,
+          stageOverrides: { ...currentWf.stageOverrides, search: true },
+        },
+      };
     });
   }
 
@@ -585,6 +618,36 @@ export function ThesisWorkflowView({
     ? WORKFLOW_STAGES[Math.min(wf.currentStage, WORKFLOW_STAGES.length - 1)] ?? 'ingest'
     : 'ingest';
   const openPanel: WorkflowStageId = activePanel ?? currentStageId;
+  const primaryAction = wf ? resolveWorkflowPrimaryAction(wf, openPanel) : null;
+  const savedQueryLines = project?.queries.map((item) => item.trim()).filter(Boolean) ?? [];
+  const plannedQueries = project ? plannedSearchQueries(project) : [];
+  const queryPreviewFull = plannedQueries.join(' / ');
+  const queryPreview = queryPreviewFull.length > 160 ? `${queryPreviewFull.slice(0, 160)}…` : queryPreviewFull;
+  const showSearchFallback = openPanel === 'search' && savedQueryLines.length === 0 && queryPreview.length > 0;
+
+  useEffect(() => {
+    const projectId = project?.id ?? '';
+    if (!projectId) {
+      scrollReadyRef.current = false;
+      return;
+    }
+    if (!scrollReadyRef.current) {
+      scrollReadyRef.current = true;
+      return;
+    }
+    if (busy) return;
+    stageAnchorRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [project?.id, openPanel, busy]);
+
+  function onPrimaryRun() {
+    if (!project || !wf || anyBusy) return;
+    const action = resolveWorkflowPrimaryAction(wf, openPanel);
+    const reviewSearch = action.kind === 'continue' && action.stageId === 'search' && searchNeedsReview(wf);
+    setActivePanel(action.stageId);
+    if (reviewSearch) return;
+    void runFrom(action.stageId, { singleStageOnly: project.mode === 'step' });
+  }
+
   const completedCount = wf
     ? WORKFLOW_STAGES.filter((id) => wf.stageStatuses[id] === 'done' || wf.stageStatuses[id] === 'skipped').length
     : 0;
@@ -630,6 +693,10 @@ export function ThesisWorkflowView({
     if (!project) return null;
     const overridden = hasWorkflowStageOverride(project, stageId);
     const confirming = confirmRerun === stageId;
+    const stageStatus = wf?.stageStatuses[stageId] ?? 'pending';
+    const stageFinished = stageStatus === 'done' || stageStatus === 'skipped';
+    const nextStageId = WORKFLOW_STAGES[stageIndex + 1];
+    const nextUnrunSearch = stageFinished && nextStageId === 'search' && wf != null && searchNeedsReview(wf);
     return (
       <div className="stage-action-bar" data-testid={`stage-actions-${stageIndex}`}>
         <div className="stage-action-meta">
@@ -665,10 +732,15 @@ export function ThesisWorkflowView({
             <Button
               variant="primary"
               disabled={anyBusy}
-              onClick={() => approveAndContinue(stageId)}
+              onClick={() => (stageFinished ? approveAndContinue(stageId) : onPrimaryRun())}
               data-testid={`stage-approve-btn-${stageIndex}`}
+              data-action={stageFinished ? 'approve' : 'run'}
             >
-              {t('pipelineStageBtnApproveContinue')}
+              {stageFinished
+                ? nextUnrunSearch
+                  ? t('pipelineBtnContinueNext')
+                  : t('pipelineStageBtnApproveContinue')
+                : t('wfRunThisStage')}
             </Button>
           ) : null}
         </div>
@@ -802,7 +874,12 @@ export function ThesisWorkflowView({
               </label>
             </div>
             <div className="actions">
-              <Button variant="primary" type="submit" disabled={loading || anyBusy || Boolean(storageError)}>
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={loading || anyBusy || Boolean(storageError)}
+                data-testid="pipeline-start-btn"
+              >
                 {t('wfStartBtn')}
               </Button>
               <Button
@@ -826,7 +903,12 @@ export function ThesisWorkflowView({
       </section>
 
       {project && wf && (
-        <section className="panel pipeline-details" aria-labelledby="project-title" data-testid="pipeline-project">
+        <section
+          ref={stageAnchorRef}
+          className="panel pipeline-details"
+          aria-labelledby="project-title"
+          data-testid="pipeline-project"
+        >
           <div className="project-header-row">
             <div>
               <h2 id="project-title">{project.topic}</h2>
@@ -982,6 +1064,14 @@ export function ThesisWorkflowView({
           {project.error && <p className="callout bad" role="alert">{project.error}</p>}
           {itemError && <p className="callout bad pre-lines" role="alert">{itemError}</p>}
 
+          {showSearchFallback && (
+            <p className="callout warn" role="status" data-testid="search-query-fallback">
+              {config.apiKey.trim()
+                ? t('wfSearchQueryEmptyAi', { query: queryPreview })
+                : t('wfSearchQueryEmpty', { query: queryPreview })}
+            </p>
+          )}
+
           <div className="actions">
             {busy ? (
               <>
@@ -1002,11 +1092,19 @@ export function ThesisWorkflowView({
             ) : (
               <Button
                 variant="primary"
-                disabled={Boolean(storageError) || anyBusy}
-                onClick={() => void runFrom(openPanel, { singleStageOnly: project.mode === 'step' })}
+                disabled={Boolean(storageError) || anyBusy || !primaryAction}
+                onClick={onPrimaryRun}
                 data-testid="pipeline-primary-run-btn"
+                data-action={primaryAction?.kind ?? 'run'}
               >
-                {t('wfRunThisStage')} · {t(STAGE_META[WORKFLOW_STAGES.indexOf(openPanel)]!.titleKey)}
+                {primaryAction
+                  ? `${primaryAction.kind === 'continue' ? t('pipelineBtnContinueNext') : t('wfRunThisStage')} · ${t(STAGE_META[WORKFLOW_STAGES.indexOf(primaryAction.stageId)]!.titleKey)}`
+                  : t('wfRunThisStage')}
+              </Button>
+            )}
+            {showSearchFallback && (
+              <Button disabled={anyBusy} onClick={fillPlannedQueries} data-testid="search-fill-query-btn">
+                {t('wfSearchFillQuery')}
               </Button>
             )}
             <Button disabled={anyBusy} onClick={onImport}>
@@ -1285,8 +1383,8 @@ export function ThesisWorkflowView({
                 {t('pipelineQueriesLabel')}
                 <textarea
                   rows={3}
-                  value={project.queries.join('\n')}
-                  placeholder={project.topic}
+                  value={savedQueryLines.length ? project.queries.join('\n') : ''}
+                  placeholder={t('wfSearchQueryPlaceholder')}
                   disabled={anyBusy}
                   data-testid="pipeline-queries-textarea"
                   onChange={(event) => {
@@ -1306,6 +1404,7 @@ export function ThesisWorkflowView({
                   }}
                 />
               </label>
+              <p className="help" data-testid="search-query-hint">{t('wfSearchQueryHint')}</p>
 
               <div className="stage-record">
                 <h4>{t('wfDeepLinksTitle')}</h4>
