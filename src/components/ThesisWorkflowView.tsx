@@ -21,7 +21,7 @@ import {
 import { exportSlidesPptx } from '../lib/pptxExport';
 import type { PromptSettings } from '../lib/prompts';
 import { supportsVision, type LlmConfig } from '../lib/providers';
-import { runDeterministicQualityReview } from '../lib/qualityReview';
+import { getCurrentQualityReview } from '../lib/qualityReview';
 import { loadMaterial } from '../lib/resultFiles';
 import type { ResultMaterial } from '../lib/resultsModel';
 import {
@@ -33,6 +33,7 @@ import {
 import { formatRis } from '../lib/ris';
 import { sortPapers } from '../lib/search';
 import { safeHttpUrl } from '../lib/text';
+import { resolveWorkflowAi, WORKFLOW_AI_ENGINES, type WorkflowAiRouting } from '../lib/workflowAi';
 import { analyzeReading, cachePdfBytes, prepareReading, storedFromUpload } from '../lib/deepRead';
 import { estimateDeepReadCost, type DeepReadLimits } from '../lib/deepReadPlan';
 import { isPdfBytes } from '../lib/fullText';
@@ -99,6 +100,7 @@ const CATEGORY_KEY: Record<QualityIssueCategory, MessageKey> = {
   'similar-passage': 'wfQualityCatSimilar',
   'missing-citation': 'wfQualityCatMissingCite',
   'citation-error': 'wfQualityCatCiteErr',
+  'evidence-gap': 'wfQualityCatEvidenceGap',
   'structure-clarity': 'wfQualityCatStructure',
 };
 
@@ -106,6 +108,7 @@ interface Props {
   workspace: Workspace;
   config: LlmConfig;
   bridgeEngine?: string | null;
+  aiRouting?: WorkflowAiRouting;
   prompts: PromptSettings;
   email: string;
   deepReadLimits: DeepReadLimits;
@@ -121,6 +124,7 @@ export function ThesisWorkflowView({
   workspace,
   config,
   bridgeEngine = null,
+  aiRouting,
   prompts,
   email,
   deepReadLimits,
@@ -223,6 +227,7 @@ export function ThesisWorkflowView({
       try {
         await runThesisWorkflow(prepared, stageId, config, email, signal, save, {
           prompts,
+          aiRouting,
           getSteering: () => steeringRef.current,
           shouldPauseAfterStage: () => pauseRequestedRef.current,
           forceStages: opts?.forceStages ? new Set(opts.forceStages) : undefined,
@@ -274,6 +279,7 @@ export function ThesisWorkflowView({
       try {
         await runThesisWorkflow(saved, stageId, config, email, signal, save, {
           prompts,
+          aiRouting,
           getSteering: () => steeringRef.current,
           shouldPauseAfterStage: () => pauseRequestedRef.current,
           forceStages: overwriteOverrides ? new Set([stageId]) : undefined,
@@ -321,6 +327,7 @@ export function ThesisWorkflowView({
       try {
         await runThesisWorkflow(approved, nextId, config, email, signal, save, {
           prompts,
+          aiRouting,
           getSteering: () => steeringRef.current,
           shouldPauseAfterStage: () => pauseRequestedRef.current,
           backendLabel,
@@ -354,18 +361,19 @@ export function ThesisWorkflowView({
 
   async function refreshAiSearchRec() {
     if (!project || anyBusy) return;
-    if (!config.apiKey.trim()) {
+    if (!(aiRouting?.routes.search ? aiRouting.bridgeConfig : config).apiKey.trim()) {
       setItemError(t('pipelineNeedKeyResume'));
       onSettings();
       return;
     }
     setItemBusy('ai-rec');
     setItemError('');
-    setLiveAction(`正在通过 ${backendLabel} 生成 [AI推荐] 文献源顺序与检索词…`);
     try {
       await execute(async (current, signal, save) => {
+        const assigned = await resolveWorkflowAi('search', aiRouting, signal);
+        setLiveAction(`正在通过 ${assigned?.label ?? backendLabel} 生成 [AI推荐] 文献源顺序与检索词…`);
         const rec = await generateAiSearchRecommendation({
-          config,
+          config: assigned?.config ?? config,
           project: current,
           prompts,
           steering: steeringRef.current,
@@ -619,22 +627,23 @@ export function ThesisWorkflowView({
 
   async function runRestyleSection(sectionIndex: number, heading: string, body: string, allHeadings: string[]) {
     if (!project || anyBusy) return;
-    if (!config.apiKey.trim()) {
+    if (!(aiRouting?.routes.typeset ? aiRouting.bridgeConfig : config).apiKey.trim()) {
       setItemError(t('pipelineNeedKeyResume'));
       onSettings();
       return;
     }
     setItemBusy(`restyle:${sectionIndex}`);
     setItemError('');
-    setLiveAction(`正在通过 ${backendLabel} 改写小节「${heading}」并执行引文门控…`);
     try {
       await execute(async (current, signal, save) => {
         const curWf = ensureWorkflow(current);
         const curMd = curWf.thesis?.bodyMarkdown || current.review?.text || '';
         if (!curMd) return;
+        const assigned = await resolveWorkflowAi('typeset', aiRouting, signal);
+        setLiveAction(`正在通过 ${assigned?.label ?? backendLabel} 改写小节「${heading}」并执行引文门控…`);
         const refs = screenedPapers(current).length ? screenedPapers(current) : projectReferences(current);
         const next = await regenerateReviewSection({
-          config,
+          config: assigned?.config ?? config,
           topic: current.topic,
           heading,
           currentBody: body,
@@ -833,7 +842,7 @@ export function ThesisWorkflowView({
   const thesisBody = (wf?.thesis?.bodyMarkdown || project?.review?.text || '').trim();
   const parsedThesis = thesisBody ? parseReviewSections(thesisBody) : null;
   const liveVerify = thesisBody && project ? verifyReview(thesisBody, selected.length ? selected : refs) : null;
-  const qualityReport = wf?.quality ?? (project ? runDeterministicQualityReview(project) : null);
+  const qualityReport = project ? getCurrentQualityReview(project) : null;
   const handoffPreview = project ? buildAiHandoffJson(project) : null;
 
   const sourceLabel = (source: WorkflowSearchSourceId) => {
@@ -852,6 +861,7 @@ export function ThesisWorkflowView({
 
   function renderStageActionBar(stageId: WorkflowStageId, stageIndex: number) {
     if (!project) return null;
+    const assignedEngine = stageId === 'export' ? undefined : aiRouting?.routes[stageId];
     const overridden = hasWorkflowStageOverride(project, stageId);
     const confirming = confirmRerun === stageId;
     const stageStatus = wf?.stageStatuses[stageId] ?? 'pending';
@@ -861,6 +871,11 @@ export function ThesisWorkflowView({
     return (
       <div className="stage-action-bar" data-testid={`stage-actions-${stageIndex}`}>
         <div className="stage-action-meta">
+          {assignedEngine && (
+            <span className="badge" data-testid={`stage-assigned-ai-${stageId}`}>
+              {t('wfAssignedAi', { engine: WORKFLOW_AI_ENGINES[assignedEngine] })}
+            </span>
+          )}
           {overridden ? (
             <span className="badge override" data-testid={`stage-override-badge-${stageIndex}`}>
               {t('pipelineOverrideBadge')}
@@ -2513,8 +2528,8 @@ export function ThesisWorkflowView({
                                 disabled={anyBusy}
                                 onChange={(event) => {
                                   const resolved = event.target.checked;
-                                  patchWorkflow((curWf) => {
-                                    const baseReport = curWf.quality ?? qualityReport;
+                                  patchWorkflow((curWf, current) => {
+                                    const baseReport = getCurrentQualityReview(current);
                                     return {
                                       stageOverrides: { ...curWf.stageOverrides, quality: true },
                                       quality: {
@@ -2536,8 +2551,8 @@ export function ThesisWorkflowView({
                               disabled={anyBusy}
                               onChange={(event) => {
                                 const userNote = event.target.value;
-                                patchWorkflow((curWf) => {
-                                  const baseReport = curWf.quality ?? qualityReport;
+                                patchWorkflow((curWf, current) => {
+                                  const baseReport = getCurrentQualityReview(current);
                                   return {
                                     stageOverrides: { ...curWf.stageOverrides, quality: true },
                                     quality: {

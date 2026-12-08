@@ -13,6 +13,7 @@ import {
 } from '../lib/prompts';
 import { PROVIDERS, type Backend, type LlmConfig, type Provider } from '../lib/providers';
 import type { Settings } from '../lib/settings';
+import { normalizeWorkflowAiRoutes, WORKFLOW_AI_ENGINES, WORKFLOW_AI_STAGES, WRITER_REVIEWER_ROUTES } from '../lib/workflowAi';
 import { Button } from './Button';
 import { Dialog } from './Dialog';
 
@@ -21,8 +22,17 @@ const PROVIDER_ORDER: readonly Provider[] = ['bridge', 'grok', 'deepseek', 'kimi
 const BRIDGE_PRESETS: readonly { id: string; labelKey: MessageKey; command: string }[] = [
   { id: 'codex', labelKey: 'settingsBridgePresetCodex', command: 'npm run bridge -- --engine codex' },
   { id: 'agy', labelKey: 'settingsBridgePresetAgy', command: 'npm run bridge -- --engine agy' },
+  { id: 'multi', labelKey: 'settingsBridgePresetMulti', command: 'npm run bridge -- --engine multi' },
   { id: 'custom', labelKey: 'settingsBridgePresetCustom', command: 'npm run bridge -- --engine custom --cmd <cli>' },
 ];
+
+const STAGE_AI_LABELS: Record<(typeof WORKFLOW_AI_STAGES)[number], MessageKey> = {
+  ingest: 'wfStageIngest',
+  search: 'wfStageSearch',
+  typeset: 'wfStageTypeset',
+  visuals: 'wfStageVisuals',
+  quality: 'wfStageQuality',
+};
 
 const STAGE_PROMPT_FIELDS: readonly [StagePromptKey, MessageKey][] = [
   ['ingest', 'settingsStagePromptIngest'],
@@ -118,9 +128,10 @@ export function SettingsDialog({
       if (local) {
         const info = await checkBridgeHealth(config, controller.signal);
         if (!controller.signal.aborted) {
-          onBridgeStatusChange('connected', info.engine);
+          const engines = info.engines?.join(' + ') || info.engine;
+          onBridgeStatusChange('connected', engines);
           setNoticeTone('ok');
-          setNotice(`${t('settingsBridgeReady')} (${info.engine})`);
+          setNotice(`${t('settingsBridgeReady')} (${engines})`);
         }
       } else {
         await testConnection(config, controller.signal);
@@ -203,6 +214,39 @@ export function SettingsDialog({
             </Button>
           )}
         </div>
+        <details>
+          <summary>{t('settingsWorkflowAiTitle')}</summary>
+          <p className="help">{t('settingsWorkflowAiHelp')}</p>
+          <Button onClick={() => {
+            setPresetId('multi');
+            setCmdCopied(false);
+            onSettings({ workflowAiRoutes: WRITER_REVIEWER_ROUTES });
+          }}>
+            {t('settingsWorkflowAiPreset')}
+          </Button>
+          <div className="form-grid">
+            {WORKFLOW_AI_STAGES.map((stage) => (
+              <label className="field" key={stage}>
+                {t(STAGE_AI_LABELS[stage])}
+                <select
+                  data-testid={`settings-workflow-ai-${stage}`}
+                  value={settings.workflowAiRoutes[stage] ?? ''}
+                  onChange={(event) => onSettings({
+                    workflowAiRoutes: normalizeWorkflowAiRoutes({
+                      ...settings.workflowAiRoutes,
+                      [stage]: event.target.value,
+                    }),
+                  })}
+                >
+                  <option value="">{t('settingsWorkflowAiDefault')}</option>
+                  {Object.entries(WORKFLOW_AI_ENGINES).map(([engine, label]) => (
+                    <option key={engine} value={engine}>{label}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </details>
       </section>
 
       <fieldset disabled={testing} className="bare-fields">

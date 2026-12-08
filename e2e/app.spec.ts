@@ -314,6 +314,26 @@ test('persists editable default prompts in Settings and supports restoring defau
   await expect(reopened.getByTestId('reset-prompts-btn')).toBeDisabled();
 });
 
+test('persists the multi-AI preset and lets the author override one stage', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('多 AI 协作', { exact: true }).click();
+  await dialog.getByRole('button', { name: '使用 Codex 撰写、Antigravity 审校' }).click();
+  await expect(dialog.getByText('npm run bridge -- --engine multi', { exact: true })).toBeVisible();
+  await expect(dialog.getByTestId('settings-workflow-ai-typeset')).toHaveValue('codex');
+  await expect(dialog.getByTestId('settings-workflow-ai-quality')).toHaveValue('agy');
+  await dialog.getByTestId('settings-workflow-ai-ingest').selectOption('codex');
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await page.getByTestId('pipeline-topic-input').fill('铜基催化剂研究');
+  await page.getByTestId('pipeline-prepare-btn').click();
+  await expect(page.getByTestId('stage-assigned-ai-ingest')).toContainText('Codex');
+  await page.getByTestId('workflow-step-quality').click();
+  await expect(page.getByTestId('stage-assigned-ai-quality')).toContainText('Antigravity');
+});
+
 test('supports post-search sort/filter, citation count label (no fake IF), and Scholar/CNKI deep links', async ({ page }) => {
   await page.goto('');
   await page.getByTestId('try-demo-btn').click();
@@ -521,6 +541,9 @@ test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-ed
   await expect(page.getByTestId('stage-confirm-rerun-1')).toContainText('保留手动项并补跑');
   await expect(page.getByTestId('stage-confirm-rerun-1')).toContainText('确认覆盖重跑');
 
+  await page.getByTestId('workflow-step-typeset').click();
+  await page.getByRole('textbox', { name: '中文摘要' }).fill('本文研究铜基催化剂。[TODO: 补充样本量]');
+
   // Stage 4: Visuals & PPT (.pptx download button)
   await page.getByTestId('workflow-step-visuals').click();
   await expect(page.getByTestId('download-pptx-btn')).toBeVisible();
@@ -533,6 +556,8 @@ test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-ed
   await expect(ethicalBanner).toBeVisible();
   await expect(ethicalBanner).toContainText('诚实学术质量审校');
   await expect(ethicalBanner).toContainText('不提供任何「降AI');
+  const evidenceGap = page.getByTestId('quality-issue-card').filter({ hasText: '待补证据' });
+  await expect(evidenceGap).toContainText('[TODO: 补充样本量]');
 
   // Stage 6: Dual export packages (正式版 + AI 协作版) and JSON handoff download
   await page.getByTestId('workflow-step-export').click();
@@ -552,4 +577,5 @@ test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-ed
   expect(handoffObj.purpose).toBe('transparent-ai-collaboration-handoff');
   expect(handoffObj.ethicalBoundary.noDetectorOrPlagiarismEvasion).toBe(true);
   expect(handoffObj.continuationPrompt).toContain('严禁编造');
+  expect(handoffObj.continuationPrompt).toContain('[TODO: 补充样本量]');
 });

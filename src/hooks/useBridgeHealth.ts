@@ -24,7 +24,7 @@ export function useBridgeHealth(bridgeConfig: LlmConfig, demoMode: boolean) {
     void checkBridgeHealth(bridgeConfig, controller.signal)
       .then((info) => {
         if (!controller.signal.aborted) {
-          setResult({ key: checkKey, status: 'connected', engine: info.engine });
+          setResult({ key: checkKey, status: 'connected', engine: info.engines?.join(' + ') || info.engine });
         }
       })
       .catch(() => {

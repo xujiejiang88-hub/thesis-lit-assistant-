@@ -76,7 +76,47 @@ function extractSubstantiveParagraphs(markdown: string): ParagraphBlock[] {
 }
 
 function issueKey(issue: Pick<QualityIssue, 'category' | 'location' | 'excerpt'>): string {
-  return `${issue.category}::${issue.location}::${issue.excerpt.slice(0, 60)}`;
+  const excerpt = issue.category === 'evidence-gap' ? issue.excerpt : issue.excerpt.slice(0, 60);
+  return `${issue.category}::${issue.location}::${excerpt}`;
+}
+
+function draftEvidenceGaps(abstract: string, markdown: string): QualityIssue[] {
+  const { preamble, sections } = parseReviewSections(markdown);
+  const parts = [
+    { heading: '摘要', body: abstract },
+    { heading: '正文草稿', body: preamble },
+    ...sections,
+  ];
+  const gaps: QualityIssue[] = [];
+  for (const { heading, body } of parts) {
+    const markers = new Set(body.match(/\[TODO(?:\s*[:：][^\]\r\n]*)?\]/gi));
+    for (const marker of markers) {
+      gaps.push({
+        id: `draft-gap-${gaps.length + 1}`,
+        category: 'evidence-gap',
+        severity: 'medium',
+        location: heading,
+        excerpt: marker,
+        detail: '草稿中仍有需要作者补齐的材料或证据。',
+        honestGuidance: '核对原始资料或真实文献，补齐证据后移除占位；证据仍缺失时，收窄或删去相关论断。',
+        resolved: false,
+      });
+    }
+  }
+  return gaps;
+}
+
+export function getCurrentQualityReview(project: Project): QualityReport {
+  const { quality, thesis } = ensureWorkflow(project);
+  if (!quality) return runDeterministicQualityReview(project);
+  const previous = new Map(quality.issues.filter((issue) => issue.category === 'evidence-gap')
+    .map((issue) => [issueKey(issue), issue]));
+  const gaps = draftEvidenceGaps(thesis?.abstractZh ?? '', thesis?.bodyMarkdown || project.review?.text || '')
+    .map((gap) => {
+      const saved = previous.get(issueKey(gap));
+      return saved ? { ...gap, resolved: saved.resolved, userNote: saved.userNote } : gap;
+    });
+  return { ...quality, issues: [...gaps, ...quality.issues.filter((issue) => issue.category !== 'evidence-gap')] };
 }
 
 /**
@@ -92,7 +132,7 @@ export function runDeterministicQualityReview(project: Project): QualityReport {
   const markdown = (wf.thesis?.bodyMarkdown || project.review?.text || '').trim();
   const selected = screenedPapers(project);
   const refs = projectReferences(project);
-  const issues: QualityIssue[] = [];
+  const issues = draftEvidenceGaps(wf.thesis?.abstractZh ?? '', markdown);
   let seq = 1;
   const nextId = (prefix: string) => `${prefix}-${seq++}`;
 
@@ -274,7 +314,7 @@ export async function runAiQualityReview(options: {
     return base;
   }
 
-  const papers = screenedPapers(options.project);
+  const papers = projectReferences(options.project);
   const instruction = composeStageInstruction({
     coreContract:
       '你是严谨的中文毕业论文学术质量审校专家。请仅从学术严谨性、证据充分性、章节逻辑衔接与引文规范角度审阅正文，绝不提供「降AI / 绕过检测器」或「规避查重」建议，绝不编造新文献。返回 JSON：{"summary":"2-3句整体质量评价","issues":[{"category":"unsupported-claim|missing-citation|structure-clarity","severity":"high|medium|info","location":"章节或段落位置","excerpt":"问题句摘录","detail":"具体学术问题说明","honestGuidance":"给作者的诚实修改建议（保留原意与真实引用）"}]}，最多 6 条。',
@@ -290,6 +330,13 @@ export async function runAiQualityReview(options: {
     {
       topic: options.project.topic.slice(0, 600),
       referenceCount: papers.length,
+      papers: papers.slice(0, 10).map((paper, index) => ({
+        n: index + 1,
+        title: paper.title.slice(0, 200),
+        abstract: paper.abstract.slice(0, 450),
+      })),
+      candidateFindings: wf.ingest?.candidateFindings.slice(0, 8),
+      abstractZh: wf.thesis?.abstractZh.slice(0, 1200),
       draftMarkdown: markdown.slice(0, 9000),
       existingFindingsCount: base.issues.length,
     },
