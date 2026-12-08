@@ -3,10 +3,11 @@ import { quotableFromReads, readingSummary } from './deepRead';
 import { formatGbtList } from './gbt7714';
 import { projectReferences, screenedPapers, type Project } from './pipelineModel';
 import { exportSlidesPptx } from './pptxExport';
-import { runDeterministicQualityReview } from './qualityReview';
+import { getCurrentQualityReview } from './qualityReview';
 import { claimCitation, resultsMarkdown } from './resultsModel';
 import { parseReviewSections, verifyReview } from './review';
 import { formatRis } from './ris';
+import { THESIS_WRITING_HANDOFF } from './thesisWriting';
 import {
   DEFAULT_QUALITY_ETHICAL_NOTICE,
   ensureWorkflow,
@@ -411,7 +412,7 @@ export function buildContinuationPrompt(project: Project, leftoverIssues: readon
   const issueLines = leftoverIssues.length
     ? leftoverIssues
         .slice(0, 10)
-        .map((i, idx) => `${idx + 1}. [${i.severity}/${i.category}] ${i.location}：${i.detail}（建议：${i.honestGuidance}）`)
+        .map((i, idx) => `${idx + 1}. [${i.severity}/${i.category}] ${i.location}：${i.category === 'evidence-gap' ? i.excerpt : i.detail}（建议：${i.honestGuidance}）`)
         .join('\n')
     : '暂无未解决的质量审校条目。';
 
@@ -437,6 +438,7 @@ export function buildContinuationPrompt(project: Project, leftoverIssues: readon
     '2. 缺少文献支撑的论断必须明确标注「无文献支撑」或提示作者补充检索，绝不伪造引文。',
     '3. 不提供任何「降AI / 绕过 AI 检测器」或「规避查重系统」的改写；只以提升论证严谨性、逻辑清晰度、术语规范与引文准确性为目标。',
     '4. 修改任何段落时保留作者原有的准确 [n] 引用与原始实验数据。',
+    THESIS_WRITING_HANDOFF,
   ].join('\n');
 }
 
@@ -448,7 +450,7 @@ export function buildAiHandoffJson(project: Project): AiHandoffPackage {
   const wf = ensureWorkflow(project);
   const refs = projectReferences(project);
   const gbtLines = refs.length ? formatGbtList(refs).split(/\r?\n/).filter(Boolean) : [];
-  const quality = wf.quality ?? runDeterministicQualityReview(project);
+  const quality = getCurrentQualityReview(project);
   const leftover = quality.issues.filter((item) => !item.resolved);
 
   const body = (wf.thesis?.bodyMarkdown || project.review?.text || '').trim();

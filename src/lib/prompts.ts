@@ -1,3 +1,5 @@
+import { THESIS_WRITING_GUIDANCE } from './thesisWriting';
+
 export interface PromptSettings {
   /** Global academic system prompt applied across thesis workflow AI tasks. */
   systemPrompt: string;
@@ -100,6 +102,8 @@ export function composeStageInstruction(options: {
 }): string {
   const active = options.prompts ?? DEFAULT_PROMPTS;
   const parts: string[] = [options.coreContract];
+  const writingGuidance = THESIS_WRITING_GUIDANCE[options.stage];
+  if (writingGuidance) parts.push(`【论文写作与审校方法】${writingGuidance}`);
   const systemText = active.systemPrompt.trim();
   if (systemText) parts.push(`【系统写作要求】${systemText.slice(0, 1200)}`);
   if (options.includeUserPrompt) {

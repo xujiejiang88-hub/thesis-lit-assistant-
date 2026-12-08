@@ -97,13 +97,15 @@ function flatten(payload) {
 
 export function createHandler({
   token, run, engine = 'custom', origins = DEFAULT_ORIGINS, timeoutMs = 175_000, maxBytes = 512_000,
-  maxConcurrent = 2,
+  maxConcurrent = 2, additionalRunners = new Map(),
 }) {
   if (!token || typeof run !== 'function') throw new Error('需要令牌和 CLI 执行器。');
   if (![timeoutMs, maxBytes, maxConcurrent].every((value) => Number.isSafeInteger(value) && value > 0)) {
     throw new Error('桥接超时、请求大小与并发上限必须是正整数。');
   }
   const allow = new Set(origins.map(validateOrigin));
+  const runners = new Map([[engine, run], ...additionalRunners]);
+  const engines = [...runners.keys()];
   let active = 0;
   return async (req, res) => {
     const reply = (status, body) => {
@@ -137,7 +139,7 @@ export function createHandler({
     if (!matchesToken(req.headers.authorization, token)) return fail(401, '需要正确的桥接令牌。');
     if (!pathMethod) return fail(404, '找不到接口。');
     if (req.method !== pathMethod) return fail(405, '请求方法不支持。');
-    if (pathMethod === 'GET') return reply(200, { ok: true, engine, vision: false });
+    if (pathMethod === 'GET') return reply(200, { ok: true, engine, engines, vision: false });
     if (active >= maxConcurrent) {
       res.setHeader('Retry-After', '3');
       return fail(429, '本地 CLI 正忙，请稍后重试。');
@@ -152,10 +154,16 @@ export function createHandler({
     req.once('close', requestClosed);
     req.once('error', disconnect);
     let launched = false;
+    let selectedEngine = engine;
     const bodyDeadline = AbortSignal.timeout(15_000);
     try {
       const payload = await readBody(req, maxBytes, AbortSignal.any([signal, bodyDeadline]));
       const prompt = flatten(payload);
+      const route = typeof payload.model === 'string' && payload.model.startsWith('thesis-cli/');
+      const requestedEngine = route ? payload.model.slice('thesis-cli/'.length) : engine;
+      const selectedRunner = runners.get(requestedEngine);
+      if (!selectedRunner) throw new RequestError(400, '当前桥接未启用所选 CLI，请检查 --engine 或改用默认 AI。');
+      selectedEngine = requestedEngine;
       // Keep the request deadline independent of a supplied runner's cancellation behavior.
       let onAbort;
       const aborted = new Promise((_, reject) => {
@@ -166,7 +174,7 @@ export function createHandler({
       try {
         signal.throwIfAborted();
         launched = true;
-        const job = Promise.resolve().then(() => run(prompt, signal)).finally(() => { active -= 1; });
+        const job = Promise.resolve().then(() => selectedRunner(prompt, signal)).finally(() => { active -= 1; });
         content = await Promise.race([job, aborted]);
       } finally {
         signal.removeEventListener('abort', onAbort);
@@ -174,7 +182,7 @@ export function createHandler({
       if (typeof content !== 'string' || !content.trim()) return fail(502, 'CLI 未返回内容。');
       if (Buffer.byteLength(content) > 2_000_000) return fail(502, 'CLI 输出过大。');
       return reply(200, {
-        object: 'chat.completion', model: engine,
+        object: 'chat.completion', model: selectedEngine,
         choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: content.trim() } }],
       });
     } catch (error) {
@@ -182,7 +190,7 @@ export function createHandler({
       if (deadline.aborted) return fail(504, '本地 CLI 执行超时。');
       if (!launched && bodyDeadline.aborted) return fail(408, '读取请求超时，请缩减材料后重试。');
       if (error instanceof RequestError) return fail(error.status, error.message);
-      return fail(502, `本地 CLI 执行失败（${engine}）。请检查安装、登录状态及启动终端中的提示。`);
+      return fail(502, `本地 CLI 执行失败（${selectedEngine}）。请检查安装、登录状态及启动终端中的提示。`);
     } finally {
       res.off('close', disconnect);
       req.off('close', requestClosed);

@@ -13,6 +13,7 @@ export interface LlmMessage {
 export interface BridgeHealthInfo {
   ok: true;
   engine: string;
+  engines?: string[];
   vision: boolean;
 }
 
@@ -178,7 +179,10 @@ export async function checkBridgeHealth(config: LlmConfig, signal?: AbortSignal)
   try {
     const status = objectOf(JSON.parse(body));
     if (status.ok === true && typeof status.engine === 'string' && status.vision === false) {
-      return { ok: true, engine: status.engine, vision: false };
+      const engines = Array.isArray(status.engines)
+        ? status.engines.filter((engine): engine is string => typeof engine === 'string')
+        : undefined;
+      return { ok: true, engine: status.engine, engines, vision: false };
     }
   } catch {
     // A web server on the configured port may return HTML.

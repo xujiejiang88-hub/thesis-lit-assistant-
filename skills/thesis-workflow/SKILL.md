@@ -63,7 +63,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
 | Legal Open Access lookup | **Unpaywall** `https://api.unpaywall.org/v2/{doi}?email=<email>` | Legal OA landing/PDF URLs only; never paywalled scraping. |
 | External manual search | **Official Deep Links Only** | Google Scholar: `https://scholar.google.com/scholar?q=<encoded>`<br>CNKI: `https://kns.cnki.net/kns8s/defaultresult/index?kw=<encoded>` |
 | Reference formatting | **citation-js** + `vendor/csl/china-national-standard-gb-t-7714-2015-numeric.csl` | Generates deterministic GB/T 7714-2015 `[1] ... [J].` + BibTeX + RIS. |
-| Local AI execution (optional) | **Local Bridge** `npm run bridge -- --engine <codex\|agy\|custom>` | Loopback `127.0.0.1` OpenAI-compatible bridge with per-start Bearer token. |
+| Local AI execution (optional) | **Local Bridge** `npm run bridge -- --engine <codex\|agy\|multi\|custom>` | Loopback `127.0.0.1` OpenAI-compatible bridge with per-start Bearer token. `multi` lets Codex and Antigravity share the same thesis workflow by handling assigned stages. |
 | Offline validation helper | `node skills/thesis-workflow/scripts/check-handoff.mjs` | Verifies `[n]` citations against `sources.json`, flags repeated passages, and validates `ai-handoff.json`. |
 
 ---
@@ -77,6 +77,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
   1. Parse and inventory every file (type, row/column range, image caption status).
   2. Normalize the working title, 2–3 sentence research objective, and candidate findings **strictly traceable** to the user's files (`[filename] ...`).
   3. List honest **data gaps** (missing units, sample sizes, control conditions, or missing Chinese core references).
+  4. For existing drafts, extract the research question, the closest documented prior work, the specific gap, the author's insight, the method, and the main findings. Mark each as supported, unclear, or missing. Use the checkpoint to ask for missing evidence together.
 - **Hard check**: Zero invented numbers, zero invented papers.
 - **Checkpoint**: Pause for user edits / skip / approve.
 
@@ -111,6 +112,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
   2. Bind every literature claim to exact `[n]` indices (`1 <= n <= N`). Do **not** ask the LLM to write the bibliography; generate it deterministically in **GB/T 7714-2015** from `sources.json`.
   3. Record a transparent list of terminology/structure/citation corrections.
   4. Run the **Citation Evidence Gate**: strip out-of-range `[n]` and unknown DOIs, and flag uncited substantive paragraphs as `无文献支撑`.
+  5. Before drafting, map each core claim to a verified `[n]` or an original file and its table, row, or passage. Match the structure to the project: method and experimental theses connect a concrete gap to an insight, method and findings, while reviews organize documented approaches, agreements, disagreements and evidence boundaries. In the abstract and introduction, state the main result within the scope of the evidence and credit the closest documented work when discussing a gap. In methods, explain what each step solves and how it works. In results, match each claim to the relevant data and comparison conditions. Keep the author's terms, numbers and units. Use `[TODO: 具体需补的证据]` in place of unsupported facts or missing results. Keep the claim-evidence map and the most consequential edits with their reasons in the author's correction notes.
 - **Intervention**: User may edit section-by-section or full Markdown, restyle a single section, or deepen a single paper/section.
 
 ### Stage 4 — Figures, Structured Tables & Defense PPT
@@ -120,6 +122,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
   1. **Three-line academic tables (`三线表`)**: Extract real tables directly from CSV/XLSX without modifying numeric values; add table numbers, titles, and source-file notes.
   2. **Figures**: Keep user-uploaded figures with editable captions/placements, and generate clean bar/line charts strictly from numeric columns of user CSV/XLSX files. Allow the user to replace any figure image.
   3. **Defense / Progress PPT (`.pptx`)**: Draft 6–8 editable slides (cover, research objective, literature synthesis, key figures/tables, conclusions & limitations) with speaker notes, and export `.pptx` (e.g., via MIT `pptxgenjs`).
+  4. Tie each figure or table to one main claim. Open the caption with what the supplied data show. If the result or data are missing, record the proposed figure and required material in the author's notes as a `[TODO: …]`.
 - **Hard check**: Every table cell and chart point must trace to user-provided data.
 
 ### Stage 5 — Honest Quality Review (NOT 降重 / 降AI)
@@ -130,6 +133,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
   2. **Overly similar / repeated passages (`similar-passage`)**: Detect high n-gram/shingle overlap between paragraphs in the manuscript (≥ 42%) or near-verbatim copying from source abstracts (≥ 48%). Ask the author to synthesize in their own scholarly words while **preserving meaning and exact `[n]` citations**.
   3. **Missing or invalid citations (`missing-citation`, `citation-error`)**: Flag sentences containing attribution cues ("研究表明 / 文献报道 / prior studies") without `[n]`, plus out-of-range `[n]` or unknown DOIs.
   4. **Structure & clarity (`structure-clarity`)**: Honest academic critique (missing boundary conditions, unclear comparison, section transitions).
+  5. **Missing evidence (`evidence-gap`)**: Find `[TODO]` and `[TODO: …]` in the abstract and body. Check that claims remain within their evidence, the abstract and body agree, and conclusions disclose any material limitation. Preserve outstanding placeholders in the AI handoff so the author can provide the missing material.
 - **Output**: `quality-report.json` with `resolved` flags and author notes. Unresolved items feed directly into Stage 6's `leftoverIssues`.
 
 ### Stage 6 — Export TWO Packages
@@ -189,4 +193,9 @@ node skills/thesis-workflow/scripts/check-handoff.mjs \
 The checker verifies:
 - Every `[n]` in the draft maps to `1..sources.length` (flags any out-of-range citation).
 - Paragraphs lacking `[n]` or showing high internal repetition are reported honestly.
+- Draft `[TODO]` markers are reported as author follow-up warnings.
 - `ai-handoff.json` contains required schema fields, ethical boundary flags, and zero leaked credential patterns.
+
+## Writing method attribution
+
+The intake, claim-to-evidence map, sectional drafting guidance and placeholder convention are adapted from v1.2 of **Best-Paper-Writing-Skill** by the project contributors (2026), licensed under CC BY 4.0. The adaptation uses Chinese thesis structure, verified `[n]` citations, the author's evidence checkpoints and discipline-appropriate limitations. The upstream paper excerpts and English style thresholds are outside this adaptation. [Source revision](https://github.com/gulucaptain/Best-Paper-Writing-Skill/tree/f10ba78efb1f9b6c79799acd884e73ef4d4e1145) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)

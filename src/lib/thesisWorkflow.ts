@@ -14,6 +14,7 @@ import { mergePapers, searchPapers } from './search';
 import { isEmail } from './text';
 import { findOpenAccess } from './unpaywall';
 import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials } from './visuals';
+import { resolveWorkflowAi, type WorkflowAiRouting } from './workflowAi';
 import {
   buildHeuristicSearchRecommendation,
   ensureWorkflow,
@@ -36,6 +37,7 @@ export interface WorkflowRunOptions {
   forceStages?: ReadonlySet<WorkflowStageId>;
   singleStageOnly?: boolean;
   backendLabel?: string;
+  aiRouting?: WorkflowAiRouting;
   onAction?: (message: string) => void;
 }
 
@@ -194,7 +196,7 @@ export function rankBySourcePriority(
 export async function runThesisWorkflow(
   initial: Project,
   startStage: WorkflowStageId,
-  config: LlmConfig,
+  defaultConfig: LlmConfig,
   email: string,
   signal: AbortSignal,
   save: (project: Project) => Promise<Project>,
@@ -204,7 +206,7 @@ export async function runThesisWorkflow(
     ...initial,
     workflow: ensureWorkflow(initial),
   };
-  const backend = options?.backendLabel || describeActiveBackend(config);
+  const defaultBackend = options?.backendLabel || describeActiveBackend(defaultConfig);
   const currentSteering = () => (options?.getSteering ? options.getSteering() : project.steering ?? '').trim();
 
   const commit = async (patch: Partial<Project>) => {
@@ -231,6 +233,9 @@ export async function runThesisWorkflow(
     const wf = ensureWorkflow(project);
     const forced = Boolean(options?.forceStages?.has(stageId));
     const steering = currentSteering();
+    const assignedAi = await resolveWorkflowAi(stageId, options?.aiRouting, signal);
+    const config = assignedAi?.config ?? defaultConfig;
+    const backend = assignedAi?.label ?? defaultBackend;
     const hasAi = Boolean(config.apiKey.trim());
 
     switch (stageId) {
@@ -539,11 +544,11 @@ export async function runThesisWorkflow(
         if (!hasAi) {
           // Deterministic Chinese thesis scaffold grounded strictly in uploaded materials & real references
           const findings = wf.ingest?.candidateFindings ?? [];
-          const citeHint = refs.length ? '[1]' : '';
           const scaffoldMd = [
             `# ${wf.ingest?.cleanedTopic || project.topic}`,
             '## 1 引言与研究背景',
-            `${wf.ingest?.objective || `本文围绕「${project.topic}」开展研究。`}${citeHint ? ` 已有相关研究为本课题提供了基础支撑 ${citeHint}。` : ''}`,
+            wf.ingest?.objective || `本文围绕「${project.topic}」开展研究。`,
+            '[TODO: 核对最接近的已有工作，补充其进展、具体研究缺口与本文切入点。]',
             '## 2 国内外研究进展',
             refs.length
               ? refs
@@ -555,13 +560,14 @@ export async function runThesisWorkflow(
                   .join('\n\n')
               : '（暂未纳入文献，请在阶段 2 完成多源检索或导入题录后补充。）',
             '## 3 研究材料与方法',
-            project.materials.length
-              ? `本研究整理了以下原始资料：${project.materials.map((m) => m.name).join('、')}。`
-              : '（请补充本文采用的实验材料、仪器参数、数据来源与分析方法。）',
+            ...(project.materials.length
+              ? [`本研究整理了以下原始资料：${project.materials.map((m) => m.name).join('、')}。`]
+              : []),
+            '[TODO: 根据原始资料补充研究材料、数据来源、研究步骤及关键条件。]',
             '## 4 结果与讨论',
             findings.length
               ? findings.map((f) => `- ${f}`).join('\n')
-              : '（请结合实测数据与对比文献补充结果分析。）',
+              : '[TODO: 补充有原始材料支撑的结果及适用范围。]',
             '## 5 结论与展望',
             `本研究围绕「${project.topic}」完成了初步整理与引文核验。${wf.ingest?.dataGaps.length ? `当前仍需补充：${wf.ingest.dataGaps[0]}` : ''}`,
           ].join('\n\n');
@@ -630,7 +636,7 @@ export async function runThesisWorkflow(
         );
 
         const title = clip(parsed.title, 180) || wf.ingest?.cleanedTopic || project.topic;
-        const abstractZh = clip(parsed.abstractZh, 1200);
+        const abstractZh = verifyReview(clip(parsed.abstractZh, 1200), refs).text;
         const keywordsZh = stringList(parsed.keywordsZh, 6, 40);
         const corrections = stringList(parsed.corrections, 10, 240);
         const rawSections = Array.isArray(parsed.sections) ? parsed.sections.map(objectOf).slice(0, 12) : [];
@@ -744,7 +750,8 @@ export async function runThesisWorkflow(
             if (aiSlides.length >= 2) {
               mergedSlides = aiSlides;
             }
-          } catch {
+          } catch (error) {
+            if (assignedAi || signal.aborted) throw error;
             // Keep deterministic slides on non-fatal model JSON issues
           }
         }
@@ -767,7 +774,7 @@ export async function runThesisWorkflow(
       case 'quality': {
         await announce(
           hasAi
-            ? `正在执行诚实学术质量审校（无文献支撑 / 重复段落 / 缺漏引用）…`
+            ? `正在通过 ${backend} 执行诚实学术质量审校（无文献支撑 / 重复段落 / 缺漏引用）…`
             : '正在执行本地规则诚实质量审校（引文门控与重复段落检测）…',
         );
         const report = hasAi

@@ -1,6 +1,7 @@
 import { clampDeepReadLimits } from './deepReadPlan';
 import { backendModel, backendUrl, PROVIDERS, type Backend, type Provider } from './providers';
 import { cloneDefaultPrompts, normalizePrompts, type PromptSettings } from './prompts';
+import { normalizeWorkflowAiRoutes, type WorkflowAiRoutes } from './workflowAi';
 
 const SETTINGS_KEY = 'tla.settings.v1';
 const API_KEY_STORAGE = 'tla.apikey.v1';
@@ -14,6 +15,7 @@ export interface Settings {
   deepReadMaxPages: number;
   deepReadMaxImages: number;
   prompts: PromptSettings;
+  workflowAiRoutes: WorkflowAiRoutes;
 }
 
 export type Credentials = Partial<Record<Provider, { scope: string; key: string }>>;
@@ -27,6 +29,7 @@ function defaults(): Settings {
     deepReadMaxPages: 40,
     deepReadMaxImages: 6,
     prompts: cloneDefaultPrompts(),
+    workflowAiRoutes: {},
     backends: {
       grok: { ...PROVIDERS.grok }, deepseek: { ...PROVIDERS.deepseek }, kimi: { ...PROVIDERS.kimi },
       custom: { ...PROVIDERS.custom }, bridge: { ...PROVIDERS.bridge },
@@ -46,6 +49,7 @@ export function loadSettings(): Settings {
     settings.deepReadMaxPages = limits.maxPages;
     settings.deepReadMaxImages = limits.maxImages;
     settings.prompts = normalizePrompts(data.prompts);
+    settings.workflowAiRoutes = normalizeWorkflowAiRoutes(data.workflowAiRoutes);
     if (typeof data.model === 'string' && data.model.trim()) settings.backends.grok.model = data.model;
     for (const provider of Object.keys(PROVIDERS) as Provider[]) {
       const stored = data.backends?.[provider];

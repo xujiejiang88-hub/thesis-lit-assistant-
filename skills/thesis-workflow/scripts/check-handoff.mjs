@@ -68,7 +68,11 @@ export function auditDraftAndHandoff({ draftMarkdown = '', handoffJson = null })
   }
 
   if (draftMarkdown.trim()) {
-    const bodyOnly = draftMarkdown.split(/^##\s+(?:参考文献|References)\b/im)[0] ?? draftMarkdown;
+    const bodyOnly = draftMarkdown.split(/^##[ \t]+(?:参考文献|References)[ \t]*$/im)[0] ?? draftMarkdown;
+    const todoCount = (bodyOnly.match(/\[TODO(?:\s*[:：][^\]\r\n]*)?\]/gi) ?? []).length;
+    if (todoCount) {
+      warnings.push(`${todoCount} draft [TODO] marker(s) need author evidence or revision.`);
+    }
     const cited = [...bodyOnly.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
     if (sourceCount > 0) {
       const outOfRange = [...new Set(cited.filter((n) => n < 1 || n > sourceCount))];

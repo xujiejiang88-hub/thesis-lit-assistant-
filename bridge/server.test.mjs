@@ -100,4 +100,24 @@ describe('bridge handler', () => {
     expect(signal.aborted).toBe(true);
     expect(await response.text()).toContain('超时');
   });
+
+  it('dispatches explicit model routes without guessing an executable or invoking the default when unavailable', async () => {
+    const agy = vi.fn(async () => 'Antigravity review');
+    const { url, run } = await fixture({ engine: 'codex', additionalRunners: new Map([['agy', agy]]) });
+    const health = await fetch(url + '/health', { headers: headers() });
+    expect(await health.json()).toMatchObject({ engine: 'codex', engines: ['codex', 'agy'] });
+
+    const messages = [{ role: 'user', content: 'Review the supplied draft.' }];
+    const invalid = await completion(url, ALLOWED, { model: 'thesis-cli/unknown', messages });
+    expect(invalid.status).toBe(400);
+    expect(run).not.toHaveBeenCalled();
+    expect(agy).not.toHaveBeenCalled();
+
+    const writer = await completion(url, ALLOWED, { model: 'local-cli', messages });
+    expect(await writer.json()).toMatchObject({ model: 'codex' });
+    const reviewer = await completion(url, ALLOWED, { model: 'thesis-cli/agy', messages });
+    expect(await reviewer.json()).toMatchObject({ model: 'agy', choices: [{ message: { content: 'Antigravity review' } }] });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(agy).toHaveBeenCalledTimes(1);
+  });
 });

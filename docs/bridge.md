@@ -5,6 +5,7 @@
 ```sh
 npm run bridge -- --engine codex
 npm run bridge -- --engine agy
+npm run bridge -- --engine multi
 npx --yes --package=./bridge thesis-lit-bridge --engine codex
 ```
 
@@ -13,6 +14,14 @@ npx --yes --package=./bridge thesis-lit-bridge --engine codex
 按需用 `--port` 改端口，`--origin https://example.org` 可重复使用并替换整套默认允许列表。默认允许 `http://localhost:5173`、`http://127.0.0.1:5173`、`http://localhost:4173` 和 `https://xujiejiang88-hub.github.io`。URL 保持与终端打印值一致。Antigravity CLI 需支持 [NDJSON 标准输入](https://antigravity.google/docs/cli/headless/)。
 
 可通过 `--engine custom --cmd <可执行文件> --arg=参数` 接入 Grok CLI 或其他程序。给每个固定参数单独写一个 `--arg`。自定义程序或包装器从 stdin 读取 UTF-8 提示词，将完整答案写到 stdout。以参数数组直接启动程序。Windows 支持 EXE、Node 入口和标准 npm CMD 包装器。其他批处理包装器请改用真实可执行文件。
+
+## Codex 与 Antigravity 分工
+
+1. 在本机安装并登录 Codex 和 Antigravity CLI，确认 `codex` 和 `agy` 均可从终端运行。启动 `npm run bridge -- --engine multi`，使用终端显示的同一地址和令牌。
+2. 打开论文助手的「设置」，选择「使用本地桥接」并输入令牌，再展开「多 AI 协作」。点击「使用 Codex 撰写、Antigravity 审校」可分配材料、检索和审校给 Antigravity，排版和图表提纲给 Codex。也可以逐阶段修改，或选择「使用当前默认 AI」。
+3. 按逐步或自动模式运行。后续阶段使用已保存的材料、题录和草稿，作者可以先检查并改动结果。导出由应用完成。指定的本地引擎不可用时，修复桥接或更改该阶段的 AI 后即可从该阶段重跑。
+
+双引擎桥接的默认 CLI 是 Codex。`/health` 的 `engines` 字段列出桥接启用的引擎。使用 OpenAI 兼容接口时，`model: "thesis-cli/codex"` 或 `model: "thesis-cli/agy"` 可直接路由到对应 CLI。显式路由的请求只发往本地桥接。
 
 ## SECURITY
 

@@ -596,6 +596,7 @@ export default function App() {
             workspace={projects}
             config={effectiveConfig}
             bridgeEngine={bridge.engine}
+            aiRouting={demoMode ? undefined : { routes: settings.workflowAiRoutes, bridgeConfig }}
             prompts={settings.prompts}
             email={settings.mailto}
             deepReadLimits={{ maxPages: settings.deepReadMaxPages, maxImages: settings.deepReadMaxImages }}

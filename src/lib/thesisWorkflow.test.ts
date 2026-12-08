@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Paper } from '../types';
 import { capAutoScreening, newProject, SELECT_LIMIT, type Project, type Screening } from './pipelineModel';
 import { exportSlidesPptx } from './pptxExport';
-import { jaccardSimilarity, runDeterministicQualityReview } from './qualityReview';
+import { getCurrentQualityReview, jaccardSimilarity, runDeterministicQualityReview } from './qualityReview';
 import { runThesisWorkflow } from './thesisWorkflow';
+import type { LlmConfig } from './providers';
+import { resolveWorkflowAi, type WorkflowAiRouting } from './workflowAi';
 import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials, renderChartSvg } from './visuals';
 import {
   buildAiCollabPackageZip,
@@ -342,6 +344,80 @@ describe('6-stage thesis workflow, honest quality review, PPTX, dual exports, an
     expect(report.issues.some((i) => i.category === 'missing-citation')).toBe(true);
     expect(report.issues.some((i) => i.category === 'similar-passage')).toBe(true);
     expect(jaccardSimilarity(repeatedPara, repeatedPara)).toBe(1);
+  });
+
+  it('passes a Codex draft to Antigravity for review and keeps evidence gaps current in the handoff', async () => {
+    const abstractMarker = '[TODO: 补充样本量]';
+    const methodsMarker = '[TODO: 补充对照条件]';
+    const calledModels: string[] = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/health')) {
+        return Response.json({ ok: true, engine: 'codex', engines: ['codex', 'agy'], vision: false });
+      }
+      const { model, messages } = JSON.parse(String(init.body));
+      expect(url).toBe('http://127.0.0.1:8765/v1/chat/completions');
+      calledModels.push(model);
+      if (model === 'thesis-cli/agy') {
+        expect(messages[0].content).toContain('对照摘要与正文');
+        const reviewerInput = JSON.parse(messages[1].content);
+        expect(reviewerInput.draftMarkdown).toContain(methodsMarker);
+        expect(reviewerInput.abstractZh).toContain(abstractMarker);
+        expect(reviewerInput.papers[0]).toMatchObject({ n: 1, title: samplePaper.title });
+        return Response.json({ choices: [{ message: { content: '{"summary":"请补充样本量。","issues":[]}' } }] });
+      }
+      expect(model).toBe('thesis-cli/codex');
+      expect(messages[0].content).toContain('先按课题类型梳理论断与证据');
+      expect(messages[0].content).toContain('[TODO: 具体需补的证据]');
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        title: '铜基催化剂研究',
+        abstractZh: `本文研究铜基催化剂 [99]。${abstractMarker}`,
+        keywordsZh: ['铜基催化剂'],
+        sections: [{ heading: '3 研究材料与方法', paragraphs: [`已有条件见 [1]。${methodsMarker}`] }],
+        corrections: ['核对对照条件。'],
+      }) } }] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const defaultConfig: LlmConfig = { provider: 'grok', baseUrl: 'https://api.x.ai/v1', model: 'grok-4.7', vision: false, apiKey: '' };
+    const aiRouting: WorkflowAiRouting = {
+      routes: { typeset: 'codex', quality: 'agy' },
+      bridgeConfig: { provider: 'bridge', baseUrl: 'http://127.0.0.1:8765/v1', model: 'local-cli', vision: false, apiKey: 'test-token' },
+    };
+    const signal = new AbortController().signal;
+    const save = async (next: Project) => next;
+    const draft = await runThesisWorkflow(makeSeededProject(), 'typeset', defaultConfig, '', signal, save, { aiRouting });
+    const saved = await runThesisWorkflow(
+      draft, 'quality', defaultConfig, '', signal, save, { aiRouting },
+    );
+    expect(calledModels).toEqual(['thesis-cli/codex', 'thesis-cli/agy']);
+    const wf = ensureWorkflow(saved);
+    expect(wf.stageStatuses.typeset).toBe('done');
+    expect(wf.thesis?.abstractZh).toBe(`本文研究铜基催化剂。${abstractMarker}`);
+    expect(wf.thesis?.bodyMarkdown).toContain(`[1]。${methodsMarker}`);
+    expect(wf.quality?.aiSummary).toBe('请补充样本量。');
+    expect(wf.quality?.issues.filter((issue) => issue.category === 'evidence-gap').map((issue) => issue.location))
+      .toEqual(['摘要', '3 研究材料与方法']);
+
+    const beforeEdit = buildFormalThesisMarkdown(saved);
+    expect(auditDraftAndHandoff({ draftMarkdown: beforeEdit }).warnings).toContain(
+      '2 draft [TODO] marker(s) need author evidence or revision.',
+    );
+    wf.thesis!.abstractZh = '本文研究铜基催化剂。';
+    const gaps = getCurrentQualityReview(saved).issues.filter((issue) => issue.category === 'evidence-gap');
+    expect(gaps.map((gap) => gap.excerpt)).toEqual([methodsMarker]);
+    const handoff = buildAiHandoffJson(saved);
+    expect(handoff.leftoverIssues.find((issue) => issue.category === 'evidence-gap')?.excerpt).toBe(methodsMarker);
+    expect(handoff.continuationPrompt).toContain(methodsMarker);
+    expect(handoff.continuationPrompt).not.toContain(abstractMarker);
+  });
+
+  it('requires an explicit routing capability before sharing a draft with a selected CLI', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ ok: true, engine: 'codex', vision: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(resolveWorkflowAi('quality', {
+      routes: { quality: 'agy' },
+      bridgeConfig: { provider: 'bridge', baseUrl: 'http://127.0.0.1:8765/v1', model: 'local-cli', vision: false, apiKey: 'test-token' },
+    }, new AbortController().signal)).rejects.toThrow('未声明支持 Antigravity');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('runs offline workflow stages and exports BOTH 正式版 and AI 协作版 packages cleanly validated by the portable skill script', async () => {

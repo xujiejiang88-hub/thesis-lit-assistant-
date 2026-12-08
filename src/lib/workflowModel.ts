@@ -107,6 +107,7 @@ export type QualityIssueCategory =
   | 'similar-passage'
   | 'missing-citation'
   | 'citation-error'
+  | 'evidence-gap'
   | 'structure-clarity';
 
 export interface QualityIssue {

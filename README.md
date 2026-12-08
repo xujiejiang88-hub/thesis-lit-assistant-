@@ -48,11 +48,13 @@
 
 1. **用你电脑里已经装好的 AI（本地桥接优先 + `/health` 实时状态 + 无缝云端回退）**
    - 首页直接展示本地桥接实时连接状态（`已连接` / `未连接`，调用桥接 `/health` 接口），设置面板将本地桥接置于首位推荐。本地桥接已连接时默认优先使用；如桥接中途不可用且配置了云端 API Key（Grok、DeepSeek、Kimi 等 OpenAI 兼容接口），将自动回退至云端继续执行且不丢失任何手动编辑。
+   - 「多 AI 协作」支持用同一个本地桥接为各阶段分配 Codex 或 Antigravity。可一键设置 Codex 撰写、Antigravity 审校，也可逐阶段自定义。 [双引擎桥接指南](docs/bridge.md#codex-与-antigravity-分工)
 2. **以人为本的六阶段论文 AI 工作流（① 应用内主流程）+ 持久化工作流提示词**
    - 上传原始论文材料与数据（草稿 DOCX/MD/TXT、表格 CSV/XLSX、图表图片与已导入题录）及课题，按 6 个可视化阶段推进，每一步均支持 **编辑 / 跳过 / 重跑本步 / 通过并继续 / 按这个要求继续 / 暂停 / 脏编辑保护**：
      1. **材料接入与 AI 校正**：整理并规范化上传资料与数据缺口，绝不编造论文或实验数据。
      2. **多源文献检索**：自选内置来源（OpenAlex、Crossref、已导入知网/RIS/BibTeX、可选 Semantic Scholar）与优先级顺序，提供可一键采纳或修改的 **`[AI推荐]`** 建议；谷歌学术与知网仅提供官方检索页深链按钮，绝不抓取。
      3. **排版、引文与校订**：中文毕业论文结构（题目、摘要、关键词、分节正文）+ GB/T 7714-2015 自动参考文献，支持分节改写与证据门控核验。
+        - 写作流程采纳 Best-Paper-Writing-Skill 的论断与证据对应方法。摘要与引言突出具体缺口、研究切入点和有依据的主要结果，方法与结果逐项对应。缺失的数据、方法或引用用 `[TODO: 待补内容]` 标记，在「质量审校」与 AI 协作包中跟进。 [来源与许可证](skills/thesis-workflow/SKILL.md#writing-method-attribution)
      4. **图表、结构化表格与答辩 PPT**：基于用户真实数据生成三线表、SVG 数据图与答辩幻灯片提纲，支持替换任意图片或页面，并按需懒加载 MIT `pptxgenjs` 导出 **`.pptx`**。
      5. **诚实质量审校（绝非「降AI」或「规避查重」）**：标记无文献支撑论断、高相似重复段落、缺漏/越界引用，引导作者在保留原意与真实引用的前提下自行修改；**明确不提供绕过知网/维普/Turnitin 查重或 AI 检测器的功能**。
      6. **双版本导出**：
@@ -219,6 +221,7 @@ A：可以。安装为 PWA 或访问过一次后，Service Worker 会缓存前�
 
 1. **Local-AI First (Codex / Antigravity / Grok local bridge + `/health` status chip)**: Landing hero displays live bridge connection status (`Connected` / `Disconnected`) via `/health`, and Settings highlights the local bridge first so you can reuse your signed-in local CLI without an extra cloud API key (cloud API keys remain an optional fallback).
 2. **6-Stage Thesis AI Workflow + Portable Agent Skill (`skills/thesis-workflow/SKILL.md`)**: Upload raw thesis materials (drafts, notes, CSV/XLSX, figures, imported references) and step through six human-intervenable stages (Edit / Skip / Rerun / Approve & Continue / Mid-run Steering / Dirty-Edit Protection): Ingest & Normalize → Multi-Source Search with user priority + `[AI推荐]` + Scholar/CNKI deep links only → Chinese Thesis Typesetting + GB/T 7714 → Three-Line Tables, Charts & lazy-loaded `.pptx` Defense Slides → **Honest Quality Review** (unsupported claims, repeated passages, missing citations — explicitly **NO** AI-detector or plagiarism-checker evasion) → **Two-Package Export** (**Formal** DOCX/MD/PPTX + **AI Collaboration** structured JSON/MD handoff & continuation prompt for Gemini/Grok/ChatGPT/Codex/Claude). The same workflow is also packaged as a generic portable Agent Skill at [`skills/thesis-workflow/SKILL.md`](skills/thesis-workflow/SKILL.md).
+   - Drafting adapts Best-Paper-Writing-Skill's claim-and-evidence mapping for Chinese theses. Draft `[TODO]` markers appear in quality review and the AI collaboration handoff for author follow-up. [Source and license](skills/thesis-workflow/SKILL.md#writing-method-attribution)
 3. **Key-Free Demo Mode**: Bundled snapshot of 7 real OpenAlex papers (real DOIs, authors, venues, citation counts, and abstracts) plus clearly labeled *"Sample Data"* keywords, summaries, and outline. Makes zero external AI network requests.
 4. **Real Open Literature Search & Reference Imports**: Queries OpenAlex (primary), Crossref (secondary), and optional Semantic Scholar; supports RIS, EndNote, NoteExpress, RefWorks, and bulk DOI resolution into your local Reading List and projects.
 5. **Bilingual UI, Light (Sand) / Dark / System Toggle & Offline-Shell PWA**: Persisted `zh` / `en` switch updating `<html lang>`, 3-way Light / Dark / System theme control, and Workbox app-shell caching with `NetworkOnly` policy for all external APIs.
