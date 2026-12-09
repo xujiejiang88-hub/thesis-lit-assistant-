@@ -1,5 +1,6 @@
 import { formatBibTeXList } from './bibtex';
 import { quotableFromReads, readingSummary } from './deepRead';
+import { embeddableFigureImage } from './figureRaster';
 import { formatGbtList } from './gbt7714';
 import { projectReferences, screenedPapers, type Project } from './pipelineModel';
 import { exportSlidesPptx } from './pptxExport';
@@ -17,23 +18,6 @@ import {
   type WorkflowSlide,
   type WorkflowTable,
 } from './workflowModel';
-
-function dataUrlToBytes(dataUrl: string): { bytes: Uint8Array; type: 'png' | 'jpg' | 'gif' } | null {
-  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|gif);base64,(.+)$/i);
-  if (!match?.[1] || !match[2]) return null;
-  const rawType = match[1].toLowerCase();
-  const type = rawType === 'jpeg' ? 'jpg' : (rawType as 'png' | 'jpg' | 'gif');
-  try {
-    const binary = atob(match[2]);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return { bytes, type };
-  } catch {
-    return null;
-  }
-}
 
 function tableToMarkdown(table: WorkflowTable): string {
   const headerLine = `| ${table.headers.map((h) => h.replace(/\|/g, '\\|')).join(' | ')} |`;
@@ -111,7 +95,7 @@ export function buildFormalThesisMarkdown(project: Project): string {
  * - Chinese thesis title, abstract, keywords, numbered headings
  * - Superscript [n] verified citations
  * - Academic three-line tables (三线表)
- * - Embedded user figure images (PNG/JPEG/GIF)
+ * - Embedded figures: uploaded PNG/JPEG/GIF, browser-rasterized chart SVGs, and WebP converted to PNG
  * - GB/T 7714-2015 reference list
  */
 export async function buildFormalThesisDocx(project: Project): Promise<Blob> {
@@ -289,7 +273,7 @@ export async function buildFormalThesisDocx(project: Project): Promise<Blob> {
       new Paragraph({ text: '图表', heading: HeadingLevel.HEADING_1, spacing: { before: 240, after: 120 } }),
     );
     for (const fig of wf.figures) {
-      const decoded = fig.imageDataUrl ? dataUrlToBytes(fig.imageDataUrl) : null;
+      const decoded = await embeddableFigureImage(fig);
       if (decoded) {
         children.push(
           new Paragraph({
@@ -298,7 +282,7 @@ export async function buildFormalThesisDocx(project: Project): Promise<Blob> {
               new ImageRun({
                 data: decoded.bytes,
                 type: decoded.type,
-                transformation: { width: 480, height: 300 },
+                transformation: { width: decoded.width, height: decoded.height },
               }),
             ],
             spacing: { before: 140, after: 80 },

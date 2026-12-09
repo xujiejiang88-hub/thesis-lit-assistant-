@@ -14,7 +14,7 @@ import { mergePapers, searchPapers } from './search';
 import { getSlideTemplate } from './slideTemplates';
 import { isEmail } from './text';
 import { findOpenAccess } from './unpaywall';
-import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials } from './visuals';
+import { appendUnreferencedVisualSlides, buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials } from './visuals';
 import { resolveWorkflowAi, type WorkflowAiRouting } from './workflowAi';
 import {
   buildHeuristicSearchRecommendation,
@@ -760,7 +760,7 @@ export async function runThesisWorkflow(
               ];
             });
             if (aiSlides.length < 2) throw new LlmOutputError('AI 返回的有效幻灯片少于两页，请重试。');
-            mergedSlides = aiSlides;
+            mergedSlides = appendUnreferencedVisualSlides(aiSlides, mergedFigures, mergedTables);
           } catch (error) {
             if (assignedAi || generateSlides || signal.aborted) throw error;
             // Keep deterministic slides on non-fatal model JSON issues

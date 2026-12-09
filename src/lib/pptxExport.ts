@@ -1,3 +1,4 @@
+import { pptxImageDataUrl } from './figureRaster';
 import { getSlideTemplate, type SlideTemplateSelection } from './slideTemplates';
 import type { WorkflowFigure, WorkflowSlide, WorkflowTable } from './workflowModel';
 
@@ -61,8 +62,7 @@ export async function exportSlidesPptx(input: PptxExportInput): Promise<Blob> {
 
       const figure = spec.figureId ? figMap.get(spec.figureId) : undefined;
       const table = spec.tableId ? tblMap.get(spec.tableId) : undefined;
-      const figureImage = figure?.imageDataUrl && /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,/i.test(figure.imageDataUrl)
-        ? figure.imageDataUrl : undefined;
+      const figureImage = figure?.imageDataUrl ? await pptxImageDataUrl(figure.imageDataUrl) : null;
       const chart = figure?.kind === 'chart' && !figureImage && figure.data?.length ? figure : undefined;
 
       if (figure && (figureImage || chart)) {
@@ -84,6 +84,7 @@ export async function exportSlidesPptx(input: PptxExportInput): Promise<Blob> {
             catAxisLabelFontSize: 11, valAxisLabelFontSize: 11,
             catAxisLabelColor: palette.ink, valAxisLabelColor: palette.ink,
             catAxisLineColor: palette.muted, valAxisLineColor: palette.muted,
+            valGridLine: { color: palette.muted, size: 1 },
             ...(chart.chartType === 'bar' ? { barDir: 'col' as const } : {}),
           });
         }

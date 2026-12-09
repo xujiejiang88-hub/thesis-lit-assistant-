@@ -2274,7 +2274,13 @@ export function ThesisWorkflowView({
                     />
                   </label>
                 </div>
-                <div className="ppt-template-preview">
+                <div
+                  className="ppt-template-preview"
+                  data-testid="defense-template-preview"
+                  data-background={slideTemplate.palette.background}
+                  data-ink={slideTemplate.palette.ink}
+                  data-accent={slideTemplate.palette.accent}
+                >
                   {[slideTemplate.palette.coverBackground, slideTemplate.palette.background, slideTemplate.palette.accent].map((color, index) => (
                     <span key={index} className="ppt-template-swatch" style={{ backgroundColor: `#${color}` }} aria-hidden="true" />
                   ))}

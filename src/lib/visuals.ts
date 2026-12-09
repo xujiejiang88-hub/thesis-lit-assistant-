@@ -349,3 +349,43 @@ export function buildDefaultSlides(
 
   return slides;
 }
+
+/**
+ * After an AI deck replaces the slides, keep every real figure and table that the model did not place.
+ * A closing summary or takeaway stays last. Already referenced ids and hand-edited decks are not touched here.
+ */
+export function appendUnreferencedVisualSlides(
+  slides: readonly WorkflowSlide[],
+  figures: readonly WorkflowFigure[],
+  tables: readonly WorkflowTable[],
+): WorkflowSlide[] {
+  const usedFigures = new Set(slides.flatMap((slide) => (slide.figureId ? [slide.figureId] : [])));
+  const usedTables = new Set(slides.flatMap((slide) => (slide.tableId ? [slide.tableId] : [])));
+  const extras: WorkflowSlide[] = [
+    ...figures.filter((figure) => !usedFigures.has(figure.id)).map((figure) => ({
+      id: `slide-fig-${figure.id}`,
+      title: `${figure.number} · ${figure.title}`.slice(0, 100),
+      bullets: [figure.caption, `数据/图片来源：${figure.sourceFile}`].map((line) => line.trim()).filter(Boolean).slice(0, 4),
+      speakerNotes: '结合图表说明图中已有的结果与来源。',
+      figureId: figure.id,
+      layout: 'visual' as const,
+    })),
+    ...tables.filter((table) => !usedTables.has(table.id)).map((table) => ({
+      id: `slide-tbl-${table.id}`,
+      title: `${table.number} · ${table.title}`.slice(0, 100),
+      bullets: [
+        `包含 ${table.headers.length} 列 × ${table.rows.length} 行真实数据`,
+        table.note,
+      ].map((line) => line.trim()).filter(Boolean).slice(0, 4),
+      speakerNotes: '按表中已有数据说明，不补充表外数值。',
+      tableId: table.id,
+      layout: 'visual' as const,
+    })),
+  ];
+  if (!extras.length) return [...slides];
+  const last = slides[slides.length - 1];
+  if (last && (last.layout === 'summary' || last.layout === 'takeaway')) {
+    return [...slides.slice(0, -1), ...extras, last];
+  }
+  return [...slides, ...extras];
+}
