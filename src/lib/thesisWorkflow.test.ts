@@ -7,7 +7,7 @@ import { getCurrentQualityReview, jaccardSimilarity, runDeterministicQualityRevi
 import { runThesisWorkflow } from './thesisWorkflow';
 import type { LlmConfig } from './providers';
 import { resolveWorkflowAi, type WorkflowAiRouting } from './workflowAi';
-import { buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials, renderChartSvg } from './visuals';
+import { appendUnreferencedVisualSlides, buildDefaultSlides, extractFiguresFromMaterials, extractTablesFromMaterials, renderChartSvg } from './visuals';
 import {
   buildAiCollabPackageZip,
   buildAiHandoffJson,
@@ -308,6 +308,85 @@ describe('6-stage thesis workflow, honest quality review, PPTX, dual exports, an
     expect(Object.keys(unzipped)).toContain('ppt/slides/slide1.xml');
     const slide1Xml = strFromU8(unzipped['ppt/slides/slide1.xml']!);
     expect(slide1Xml).toContain('CO2 电催化还原');
+    const chartXml = strFromU8(unzipped['ppt/charts/chart1.xml']!);
+    expect(chartXml).toContain('64.2');
+    expect(chartXml).toContain('28.5');
+
+    const midnight = await exportSlidesPptx({
+      title: project.topic,
+      topic: project.topic,
+      slides,
+      figures,
+      tables,
+      slideTemplate: { kind: 'preset', id: 'midnight' },
+    });
+    const darkZip = unzipSync(new Uint8Array(await midnight.arrayBuffer()));
+    const darkName = Object.keys(darkZip).find((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+    const darkChart = strFromU8(darkZip[darkName!]!);
+    expect(darkChart).toContain('64.2');
+    expect(darkChart).toContain('EFF5FF');
+    expect(darkChart).toContain('23304A');
+    expect(darkChart).toContain('BCCCE4');
+  });
+
+  it('keeps omitted real figures and tables on an AI deck, ahead of the closing slide', async () => {
+    const project = makeSeededProject();
+    const tables = extractTablesFromMaterials(project.materials);
+    const figures = extractFiguresFromMaterials(project.materials, tables);
+    const figure = figures[0]!;
+    const table = tables[0]!;
+    const extraFigure = { ...figure, id: 'fig-extra', number: '图 2', title: '补充图', caption: '补充图注' };
+    const placed = appendUnreferencedVisualSlides([
+      { id: 'cover', title: '封面', bullets: ['开场'], speakerNotes: '', layout: 'cover' },
+      { id: 'kept', title: '已放置', bullets: [figure.caption], speakerNotes: '', figureId: figure.id, layout: 'visual' },
+      { id: 'close', title: '结论', bullets: ['到此为止'], speakerNotes: '', layout: 'summary' },
+    ], [figure, extraFigure], [table]);
+    expect(placed.map((slide) => slide.id)).toEqual(['cover', 'kept', `slide-fig-${extraFigure.id}`, `slide-tbl-${table.id}`, 'close']);
+    expect(placed.filter((slide) => slide.figureId === figure.id)).toHaveLength(1);
+    expect(placed.find((slide) => slide.figureId === extraFigure.id)?.bullets).toContain('补充图注');
+    expect(placed.find((slide) => slide.tableId === table.id)?.layout).toBe('visual');
+    const atEnd = appendUnreferencedVisualSlides([
+      { id: 'a', title: '方法', bullets: ['一步'], speakerNotes: '', layout: 'bullets' },
+    ], [extraFigure], []);
+    expect(atEnd.at(-1)?.figureId).toBe(extraFigure.id);
+    const beforeTakeaway = appendUnreferencedVisualSlides([
+      { id: 'end', title: '要点', bullets: ['记住'], speakerNotes: '', layout: 'takeaway' },
+    ], [], [table]);
+    expect(beforeTakeaway.map((slide) => slide.layout)).toEqual(['visual', 'takeaway']);
+
+    const fetchMock = vi.fn(async () => Response.json({ choices: [{ message: { content: JSON.stringify({ slides: [
+      { layout: 'cover', title: '铜基催化剂答辩', bullets: ['研究背景'], speakerNotes: '介绍问题。' },
+      { layout: 'bullets', title: '方法', bullets: ['只使用已有材料'], speakerNotes: '不补充数字。' },
+      { layout: 'visual', title: '已引用的图', bullets: [figure.caption], figureId: figure.id, speakerNotes: '讲解这幅图。' },
+      { layout: 'summary', title: '结论', bullets: ['边界仍在'], speakerNotes: '收束。' },
+    ] }) } }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const save = async (next: Project) => next;
+    const config = {
+      provider: 'grok' as const,
+      baseUrl: 'https://api.x.ai/v1',
+      model: 'grok-4.7',
+      vision: false,
+      apiKey: 'unit-test-key',
+    };
+    const generated = await runThesisWorkflow(project, 'visuals', config, '', new AbortController().signal, save, { singleStageOnly: true });
+    const wf = ensureWorkflow(generated);
+    expect(wf.slides.map((slide) => slide.layout)).toEqual(['cover', 'bullets', 'visual', 'visual', 'summary']);
+    expect(wf.slides.filter((slide) => slide.figureId === figure.id)).toHaveLength(1);
+    expect(wf.slides.find((slide) => slide.tableId === table.id)).toMatchObject({
+      layout: 'visual',
+      bullets: expect.arrayContaining([expect.stringContaining(table.sourceFile)]),
+    });
+    expect(wf.slides.at(-1)?.title).toBe('结论');
+    expect(wf.slides.at(-2)?.tableId).toBe(table.id);
+
+    const manual = makeSeededProject();
+    manual.workflow = {
+      ...ensureWorkflow(manual),
+      slides: [{ id: 'manual', title: '手改页', bullets: ['只保留作者写的要点'], speakerNotes: '作者备注', layout: 'bullets', userEdited: true }],
+    };
+    const kept = await runThesisWorkflow(manual, 'visuals', config, '', new AbortController().signal, save, { singleStageOnly: true });
+    expect(ensureWorkflow(kept).slides).toEqual(manual.workflow.slides);
   });
 
   it('runs honest quality review flagging unsupported claims, repeated passages, and missing citations (NO detector evasion)', () => {
@@ -477,6 +556,8 @@ describe('6-stage thesis workflow, honest quality review, PPTX, dual exports, an
     const docXml = strFromU8(docxEntries['word/document.xml']!);
     expect(docXml).toContain('catalyst-data');
     expect(docXml).toContain('w:tbl'); // Real Word three-line table embedded!
+    expect(docXml).toContain('图 1');
+    expect(Object.keys(docxEntries).some((name) => name.startsWith('word/media/'))).toBe(false);
 
     // Package 2: AI 协作版
     const collabZip = unzipSync(new Uint8Array(await (await buildAiCollabPackageZip(saved)).arrayBuffer()));

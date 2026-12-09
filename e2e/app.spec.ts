@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import PptxGenJS from 'pptxgenjs';
 import { buildPdfPages, buildSimplePdf } from '../src/lib/simplePdf';
 
 test.beforeEach(async ({ page }) => {
@@ -334,6 +336,73 @@ test('persists the multi-AI preset and lets the author override one stage', asyn
   await expect(page.getByTestId('stage-assigned-ai-quality')).toContainText('Antigravity');
 });
 
+test('sends template references and uploaded styles to AI and exports editable defense slides', async ({ page }) => {
+  const source = new PptxGenJS();
+  source.theme = { headFontFace: 'Georgia', bodyFontFace: 'Arial' };
+  source.addSlide().addText('TEMPLATE BODY MUST STAY LOCAL');
+  const sourceBlob = await source.write({ outputType: 'uint8array' }) as Uint8Array;
+  const templateZip = unzipSync(sourceBlob);
+  const themePath = 'ppt/theme/theme1.xml';
+  const theme = strFromU8(templateZip[themePath]!)
+    .replace(/<a:accent1>.*?<\/a:accent1>/s, '<a:accent1><a:srgbClr val="654B8D"/></a:accent1>')
+    .replace(/(<a:majorFont>.*?)<a:font script="Hans" typeface="[^"]*"\s*\/>/s, '$1<a:font script="Hans" typeface="Noto Serif CJK SC"/>')
+    .replace(/(<a:minorFont>.*?)<a:font script="Hans" typeface="[^"]*"\s*\/>/s, '$1<a:font script="Hans" typeface="Noto Sans CJK SC"/>');
+  templateZip[themePath] = strToU8(theme);
+
+  const requests: Array<Record<string, unknown>> = [];
+  await page.route('http://127.0.0.1:8765/v1/chat/completions', async (route) => {
+    const { messages } = route.request().postDataJSON();
+    requests.push(JSON.parse(messages[1].content));
+    await route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ slides: [
+      { layout: 'cover', title: '铜基催化剂答辩', bullets: ['研究背景'], speakerNotes: '介绍研究问题。' },
+      { layout: 'comparison', title: '研究路线对照', bullets: ['路线甲', '路线乙'], speakerNotes: '解释比较条件。' },
+      { layout: 'takeaway', title: '研究局限', bullets: ['缺少长期稳定性数据'], speakerNotes: '说明后续实验。' },
+    ] }) } }] } });
+  });
+
+  await page.goto('');
+  await page.getByTestId('open-settings-btn').click();
+  const settings = page.getByRole('dialog');
+  await settings.getByTestId('switch-to-bridge-btn').click();
+  await settings.getByTestId('settings-credential-input').fill('test-pptx-token');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('pipeline-topic-input').fill('铜基催化剂研究');
+  await page.getByTestId('pipeline-prepare-btn').click();
+  await page.getByTestId('workflow-step-visuals').click();
+  await page.getByTestId('defense-template-select').selectOption('university');
+  await expect(page.getByTestId('defense-template-source')).toHaveAttribute('href', /touying.*university/);
+  await page.getByTestId('generate-defense-ppt').click();
+  await expect(page.getByTestId('workflow-step-visuals')).toHaveAttribute('data-status', 'done');
+  expect(requests[0]?.slideTemplate).toMatchObject({ sourceUrl: expect.stringContaining('examples/university.typ') });
+
+  await page.getByTestId('defense-template-file').setInputFiles({
+    name: '学校答辩模板.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: Buffer.from(zipSync(templateZip)),
+  });
+  await expect(page.getByTestId('defense-template-select')).toHaveValue('uploaded');
+  await page.getByTestId('generate-defense-ppt').click();
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(page.getByTestId('workflow-step-visuals')).toHaveAttribute('data-status', 'done');
+  expect(requests[1]?.slideTemplate).toMatchObject({
+    palette: { accent: '654B8D' }, titleFont: 'Noto Serif CJK SC', bodyFont: 'Noto Sans CJK SC',
+  });
+  expect(JSON.stringify(requests[1])).not.toContain('TEMPLATE BODY MUST STAY LOCAL');
+
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('download-pptx-btn').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('defense-slides.pptx');
+  const result = unzipSync(await readFile((await download.path())!));
+  const cover = strFromU8(result['ppt/slides/slide1.xml']!);
+  const comparison = strFromU8(result['ppt/slides/slide2.xml']!);
+  expect(cover).toContain('654B8D');
+  expect(cover).toContain('Noto Serif CJK SC');
+  expect(comparison).toContain('路线甲');
+  expect(comparison).toContain('路线乙');
+  expect(strFromU8(result['ppt/notesSlides/notesSlide2.xml']!)).toContain('解释比较条件');
+});
+
 test('supports post-search sort/filter, citation count label (no fake IF), and Scholar/CNKI deep links', async ({ page }) => {
   await page.goto('');
   await page.getByTestId('try-demo-btn').click();
@@ -578,4 +647,168 @@ test('exposes 6-stage thesis workflow, [AI推荐] source priority, skip/dirty-ed
   expect(handoffObj.ethicalBoundary.noDetectorOrPlagiarismEvasion).toBe(true);
   expect(handoffObj.continuationPrompt).toContain('严禁编造');
   expect(handoffObj.continuationPrompt).toContain('[TODO: 补充样本量]');
+});
+
+const THEME_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Probe">
+  <a:themeElements>
+    <a:clrScheme name="Probe">
+      <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+      <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+      <a:dk2><a:srgbClr val="1F4E79"/></a:dk2>
+      <a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>
+      <a:accent1><a:srgbClr val="C00000"/></a:accent1>
+      <a:accent2><a:srgbClr val="00B050"/></a:accent2>
+      <a:accent3><a:srgbClr val="4BACC6"/></a:accent3>
+      <a:accent4><a:srgbClr val="8064A2"/></a:accent4>
+      <a:accent5><a:srgbClr val="F79646"/></a:accent5>
+      <a:accent6><a:srgbClr val="4F81BD"/></a:accent6>
+      <a:hlink><a:srgbClr val="0000FF"/></a:hlink>
+      <a:folHlink><a:srgbClr val="800080"/></a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Probe">
+      <a:majorFont><a:latin typeface="Calibri"/><a:ea typeface="微软雅黑"/></a:majorFont>
+      <a:minorFont><a:latin typeface="Calibri"/><a:ea typeface="宋体"/></a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Probe"><a:fillStyleLst/><a:lnStyleLst/><a:effectStyleLst/><a:bgFillStyleLst/></a:fmtScheme>
+  </a:themeElements>
+</a:theme>`;
+
+function templateMaster(fill: string, map: string): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:bg><p:bgPr>${fill}</p:bgPr></p:bg>
+    <p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree>
+  </p:cSld>
+  <p:clrMap ${map} bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+</p:sldMaster>`;
+}
+
+function templateFile(name: string, masterXml: string) {
+  return {
+    name,
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: Buffer.from(zipSync({
+      'ppt/theme/theme1.xml': strToU8(THEME_XML),
+      'ppt/slideMasters/slideMaster1.xml': strToU8(masterXml),
+    })),
+  };
+}
+
+test('reads scheme colors with luminance changes, gradients, and picture backgrounds', async ({ page }) => {
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('模板配色');
+  await page.getByTestId('pipeline-prepare-btn').click();
+  await page.getByTestId('workflow-step-visuals').click();
+
+  await page.getByTestId('defense-template-file').setInputFiles(templateFile(
+    '深色答辩.potx',
+    templateMaster('<a:solidFill><a:schemeClr val="bg1"><a:lumMod val="15000"/></a:schemeClr></a:solidFill>', 'bg1="lt1" tx1="lt1"'),
+  ));
+  const preview = page.getByTestId('defense-template-preview');
+  await expect(preview).toHaveAttribute('data-background', '262626');
+  await expect(preview).toHaveAttribute('data-ink', 'FFFFFF');
+  await expect(preview).toHaveAttribute('data-accent', 'C00000');
+
+  await page.getByTestId('defense-template-file').setInputFiles(templateFile(
+    '渐变.pptx',
+    templateMaster('<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="C00000"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs></a:gsLst></a:gradFill>', 'bg1="lt1" tx1="dk1"'),
+  ));
+  await expect(preview).toHaveAttribute('data-background', 'C00000');
+  await expect(preview).toHaveAttribute('data-ink', 'FFFFFF');
+
+  await page.getByTestId('defense-template-file').setInputFiles(templateFile(
+    '图片背景.pptx',
+    templateMaster('<a:blipFill><a:blip/></a:blipFill>', 'bg1="dk1" tx1="lt1"'),
+  ));
+  await expect(preview).toHaveAttribute('data-background', '000000');
+  await expect(preview).toHaveAttribute('data-ink', 'FFFFFF');
+
+  await page.getByTestId('defense-template-file').setInputFiles({
+    name: 'no-theme.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: Buffer.from(zipSync({ 'ppt/slides/slide1.xml': strToU8('<p:sld/>') })),
+  });
+  await expect(page.getByRole('alert')).toContainText('没有可识别的 PowerPoint 主题');
+});
+
+test('embeds generated charts and uploaded WebP images in the formal thesis package', async ({ page }) => {
+  await page.goto('');
+  const webpBase64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 24;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('canvas unavailable');
+    context.fillStyle = '#1680f3';
+    context.fillRect(0, 0, 48, 24);
+    const url = canvas.toDataURL('image/webp');
+    if (!url.startsWith('data:image/webp;base64,')) throw new Error('webp unavailable');
+    return url.slice('data:image/webp;base64,'.length);
+  });
+
+  await page.getByTestId('pipeline-topic-input').fill('铜基催化剂图表');
+  await page.getByTestId('pipeline-prepare-btn').click();
+  await page.getByTestId('workflow-material-upload').setInputFiles([
+    {
+      name: 'catalyst.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('催化剂,乙烯法拉第效率\nCu-foil,28.5\nOD-Cu,64.2\nCu-Ag,59.1\n'),
+    },
+    {
+      name: 'plot.webp',
+      mimeType: 'image/webp',
+      buffer: Buffer.from(webpBase64, 'base64'),
+    },
+  ]);
+  await expect(page.getByText('catalyst.csv')).toBeVisible();
+  await expect(page.getByText('plot.webp')).toBeVisible();
+
+  await page.getByTestId('workflow-step-visuals').click();
+  await page.getByTestId('defense-template-select').selectOption('midnight');
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(page.getByTestId('workflow-step-visuals')).toHaveAttribute('data-status', 'done');
+  await expect(page.getByTestId('workflow-figure-card')).toHaveCount(2);
+
+  await page.getByTestId('workflow-step-export').click();
+  await expect(page.getByTestId('export-formal-zip-btn')).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByTestId('export-formal-zip-btn').click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('正式版-论文交付包.zip');
+  const packed = unzipSync(await readFile((await download.path())!));
+  const docx = unzipSync(packed['thesis-formal.docx']!);
+  const pngs = Object.entries(docx).filter(([name]) => name.startsWith('word/media/') && name.endsWith('.png'));
+  const pngSize = (bytes: Uint8Array) => {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  };
+  expect(pngs.map(([, bytes]) => pngSize(bytes))).toEqual(expect.arrayContaining([
+    { width: 680, height: 360 },
+    { width: 48, height: 24 },
+  ]));
+  const documentXml = strFromU8(docx['word/document.xml']!);
+  const ratios = [...documentXml.matchAll(/cx="(\d+)" cy="(\d+)"/g)].map((match) => Number(match[1]) / Number(match[2]));
+  expect(ratios.some((ratio) => Math.abs(ratio - 680 / 360) < 0.02)).toBe(true);
+  expect(ratios.some((ratio) => Math.abs(ratio - 2) < 0.02)).toBe(true);
+
+  const slides = unzipSync(packed['defense-slides.pptx']!);
+  const chartNames = Object.keys(slides).filter((name) => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+  expect(chartNames.length).toBeGreaterThan(0);
+  const chartXml = chartNames.map((name) => strFromU8(slides[name]!)).join('\n');
+  expect(chartXml).toContain('64.2');
+  expect(chartXml).toContain('28.5');
+  expect(chartXml).toContain('EFF5FF');
+  expect(chartXml).toContain('23304A');
+  expect(chartXml).toContain('BCCCE4');
+  const media = Object.keys(slides).filter((name) => name.startsWith('ppt/media/image'));
+  expect(media.some((name) => name.endsWith('.png'))).toBe(true);
+  expect(media.some((name) => name.endsWith('.webp'))).toBe(false);
+  const slideXml = Object.entries(slides)
+    .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .map(([, bytes]) => strFromU8(bytes))
+    .join('\n');
+  expect(slideXml).toContain('<p:pic');
+  expect(slideXml).toContain('<c:chart');
 });

@@ -55,7 +55,9 @@
      2. **多源文献检索**：自选内置来源（OpenAlex、Crossref、已导入知网/RIS/BibTeX、可选 Semantic Scholar）与优先级顺序，提供可一键采纳或修改的 **`[AI推荐]`** 建议；谷歌学术与知网仅提供官方检索页深链按钮，绝不抓取。
      3. **排版、引文与校订**：中文毕业论文结构（题目、摘要、关键词、分节正文）+ GB/T 7714-2015 自动参考文献，支持分节改写与证据门控核验。
         - 写作流程采纳 Best-Paper-Writing-Skill 的论断与证据对应方法。摘要与引言突出具体缺口、研究切入点和有依据的主要结果，方法与结果逐项对应。缺失的数据、方法或引用用 `[TODO: 待补内容]` 标记，在「质量审校」与 AI 协作包中跟进。 [来源与许可证](skills/thesis-workflow/SKILL.md#writing-method-attribution)
-     4. **图表、结构化表格与答辩 PPT**：基于用户真实数据生成三线表、SVG 数据图与答辩幻灯片提纲，支持替换任意图片或页面，并按需懒加载 MIT `pptxgenjs` 导出 **`.pptx`**。
+     4. **图表、结构化表格与答辩 PPT**：在阶段 4 选模板并点击「AI 生成答辩 PPT」，由该阶段分配的 AI 编写各页内容、安排版式、配真实图表并生成演讲备注。可继续编辑，再用 `pptxgenjs` 导出文本、图表和表格可编辑的 **`.pptx`**。
+        - 内置三套公开排版参考。生成请求包含所选参考链接和配色、字体、版式说明，兼容无法浏览网页的本地 AI。 [Quarto Clean](https://grantmcdermott.com/quarto-revealjs-clean/demo.html) · [Touying University](https://github.com/touying-typ/touying/blob/main/examples/university.typ) · [SeaSlides Midnight](https://github.com/touying-typ/seaslides#theme-gallery)
+        - 也可上传学校或自有的 `.pptx` / `.potx`。浏览器提取主题色、字体、正文背景色和可识别的版式类型，AI 用这些样式重新排版。上传文件的正文页、图片和母版对象留在本地，旧版 `.ppt` 可先另存为 `.pptx`。
      5. **诚实质量审校（绝非「降AI」或「规避查重」）**：标记无文献支撑论断、高相似重复段落、缺漏/越界引用，引导作者在保留原意与真实引用的前提下自行修改；**明确不提供绕过知网/维普/Turnitin 查重或 AI 检测器的功能**。
      6. **双版本导出**：
         - **正式版（`正式版-论文交付包.zip`）**：干净的中文论文 `.docx`（含三线表、嵌入图表、上标引文与 GB/T 7714 参考文献）+ `.md` + 可选 `.pptx` + 题录文件。

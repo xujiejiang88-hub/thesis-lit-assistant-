@@ -2014,6 +2014,23 @@ textarea {
   border: 1px solid var(--border-subtle);
 }
 
+.ppt-template-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.ppt-template-swatch {
+  width: 1.75rem;
+  height: 0.95rem;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 0.25rem;
+}
+
+.ppt-template-preview a { margin-inline-start: 0.35rem; }
+
 .visual-item-card {
   display: grid;
   gap: 10px;

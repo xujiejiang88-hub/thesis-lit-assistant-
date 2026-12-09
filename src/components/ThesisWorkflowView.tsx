@@ -19,6 +19,7 @@ import {
   type Project,
 } from '../lib/pipelineModel';
 import { exportSlidesPptx } from '../lib/pptxExport';
+import { importPptxTemplate } from '../lib/pptxTemplateImport';
 import type { PromptSettings } from '../lib/prompts';
 import { supportsVision, type LlmConfig } from '../lib/providers';
 import { getCurrentQualityReview } from '../lib/qualityReview';
@@ -32,6 +33,7 @@ import {
 } from '../lib/review';
 import { formatRis } from '../lib/ris';
 import { sortPapers } from '../lib/search';
+import { getSlideTemplate, SLIDE_TEMPLATES, type SlideTemplateId } from '../lib/slideTemplates';
 import { safeHttpUrl } from '../lib/text';
 import { resolveWorkflowAi, WORKFLOW_AI_ENGINES, type WorkflowAiRouting } from '../lib/workflowAi';
 import { analyzeReading, cachePdfBytes, prepareReading, storedFromUpload } from '../lib/deepRead';
@@ -147,6 +149,7 @@ export function ThesisWorkflowView({
   const [pauseQueued, setPauseQueued] = useState(false);
   const [activePanel, setActivePanel] = useState<WorkflowStageId | null>(null);
   const [confirmRerun, setConfirmRerun] = useState<WorkflowStageId | null>(null);
+  const [confirmSlides, setConfirmSlides] = useState(false);
   const [paperSort, setPaperSort] = useState<SortKey>('relevance');
   const [paperFilterText, setPaperFilterText] = useState('');
   const [reviewMode, setReviewMode] = useState<'outline' | 'markdown'>('outline');
@@ -212,11 +215,12 @@ export function ThesisWorkflowView({
 
   function runFrom(
     stageId: WorkflowStageId,
-    opts?: { projectId?: string; forceStages?: WorkflowStageId[]; singleStageOnly?: boolean },
+    opts?: { projectId?: string; forceStages?: WorkflowStageId[]; singleStageOnly?: boolean; generateSlides?: boolean },
   ) {
     pauseRequestedRef.current = false;
     setPauseQueued(false);
     setConfirmRerun(null);
+    setConfirmSlides(false);
     setItemError('');
     setInputError('');
     return execute(async (snapshot, signal, save) => {
@@ -232,6 +236,7 @@ export function ThesisWorkflowView({
           shouldPauseAfterStage: () => pauseRequestedRef.current,
           forceStages: opts?.forceStages ? new Set(opts.forceStages) : undefined,
           singleStageOnly: opts?.singleStageOnly,
+          generateSlides: opts?.generateSlides,
           backendLabel,
           onAction: (message) => setLiveAction(message),
         });
@@ -746,6 +751,7 @@ export function ThesisWorkflowView({
           slides: wf.slides,
           figures: wf.figures,
           tables: wf.tables,
+          slideTemplate: wf.slideTemplate,
         });
         downloadBlob('defense-slides.pptx', blob);
       } else if (kind === 'collab-zip') {
@@ -770,6 +776,21 @@ export function ThesisWorkflowView({
       setExportNotice(t('exportFailed', { reason: error instanceof Error ? error.message : t('exportRetry') }));
     } finally {
       setExportBusy('');
+    }
+  }
+
+  async function uploadSlideTemplate(file: File) {
+    if (!project || anyBusy) return;
+    const projectId = project.id;
+    setFileLoading(true);
+    setItemError('');
+    try {
+      const slideTemplate = await importPptxTemplate(file);
+      patchWorkflow((_, current) => current.id === projectId ? { slideTemplate } : {});
+    } catch (error) {
+      setItemError(error instanceof Error ? error.message : t('wfPptTemplateReadError'));
+    } finally {
+      setFileLoading(false);
     }
   }
 
@@ -844,6 +865,7 @@ export function ThesisWorkflowView({
   const liveVerify = thesisBody && project ? verifyReview(thesisBody, selected.length ? selected : refs) : null;
   const qualityReport = project ? getCurrentQualityReview(project) : null;
   const handoffPreview = project ? buildAiHandoffJson(project) : null;
+  const slideTemplate = getSlideTemplate(wf?.slideTemplate);
 
   const sourceLabel = (source: WorkflowSearchSourceId) => {
     if (source === 'openalex') return 'OpenAlex';
@@ -2191,7 +2213,7 @@ export function ThesisWorkflowView({
                 <h3>4 · {t('wfStageVisuals')}</h3>
                 <Button
                   variant="primary"
-                  disabled={Boolean(exportBusy)}
+                  disabled={anyBusy || Boolean(exportBusy)}
                   onClick={() => void handleExport('pptx')}
                   data-testid="download-pptx-btn"
                 >
@@ -2200,6 +2222,87 @@ export function ThesisWorkflowView({
               </div>
               {renderStageActionBar('visuals', 3)}
               {exportNotice && <p className="callout" role="status">{exportNotice}</p>}
+
+              <div className="stage-record" data-testid="defense-ppt-template">
+                <div className="keyword-head">
+                  <h4>{t('wfPptTemplateTitle')}</h4>
+                  <Button
+                    variant="primary"
+                    disabled={anyBusy}
+                    data-testid="generate-defense-ppt"
+                    onClick={() => {
+                      if (wf.slides.some((slide) => slide.userEdited)) {
+                        setConfirmSlides(true);
+                      } else {
+                        void runFrom('visuals', { singleStageOnly: true, generateSlides: true });
+                      }
+                    }}
+                  >
+                    {t('wfPptGenerate')}
+                  </Button>
+                </div>
+                <div className="form-grid">
+                  <label className="field">
+                    {t('wfPptTemplateSelect')}
+                    <select
+                      data-testid="defense-template-select"
+                      value={wf.slideTemplate?.kind === 'uploaded' ? 'uploaded' : wf.slideTemplate?.id ?? 'clean'}
+                      disabled={anyBusy}
+                      onChange={(event) => {
+                        const id = event.target.value as SlideTemplateId;
+                        if (Object.hasOwn(SLIDE_TEMPLATES, id)) patchWorkflow(() => ({ slideTemplate: { kind: 'preset', id } }));
+                      }}
+                    >
+                      {Object.entries(SLIDE_TEMPLATES).map(([id, template]) => (
+                        <option key={id} value={id}>{template.name}</option>
+                      ))}
+                      {wf.slideTemplate?.kind === 'uploaded' && <option value="uploaded">{wf.slideTemplate.fileName}</option>}
+                    </select>
+                  </label>
+                  <label className="field">
+                    {t('wfPptUploadTemplate')}
+                    <input
+                      type="file"
+                      accept=".pptx,.potx"
+                      disabled={anyBusy}
+                      data-testid="defense-template-file"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = '';
+                        if (file) void uploadSlideTemplate(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div
+                  className="ppt-template-preview"
+                  data-testid="defense-template-preview"
+                  data-background={slideTemplate.palette.background}
+                  data-ink={slideTemplate.palette.ink}
+                  data-accent={slideTemplate.palette.accent}
+                >
+                  {[slideTemplate.palette.coverBackground, slideTemplate.palette.background, slideTemplate.palette.accent].map((color, index) => (
+                    <span key={index} className="ppt-template-swatch" style={{ backgroundColor: `#${color}` }} aria-hidden="true" />
+                  ))}
+                  {'sourceUrl' in slideTemplate && (
+                    <a href={slideTemplate.sourceUrl} target="_blank" rel="noreferrer" data-testid="defense-template-source">
+                      {t('wfPptOpenReference')}
+                    </a>
+                  )}
+                </div>
+                <p className="help">{wf.slideTemplate?.kind === 'uploaded' ? t('wfPptImportedHelp') : t('wfPptTemplateHelp')}</p>
+                {confirmSlides && (
+                  <div className="callout" role="alert">
+                    <p>{t('wfPptReplaceSlides')}</p>
+                    <div className="actions">
+                      <Button disabled={anyBusy} onClick={() => setConfirmSlides(false)}>{t('wfPptKeepSlides')}</Button>
+                      <Button variant="danger" disabled={anyBusy} onClick={() => void runFrom('visuals', { singleStageOnly: true, generateSlides: true })}>
+                        {t('wfPptReplaceConfirm')}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Structured Tables */}
               <div className="stage-record">
@@ -2424,6 +2527,27 @@ export function ThesisWorkflowView({
                         {t('libraryBtnRemove')}
                       </Button>
                     </div>
+                    <label className="field">
+                      {t('wfPptSlideLayout')}
+                      <select
+                        value={slide.layout}
+                        disabled={anyBusy || Boolean(slide.figureId || slide.tableId)}
+                        onChange={(event) => {
+                          const layout = event.target.value as WorkflowSlide['layout'];
+                          patchWorkflow((curWf) => ({
+                            stageOverrides: { ...curWf.stageOverrides, visuals: true },
+                            slides: curWf.slides.map((s) => s.id === slide.id ? { ...s, layout, userEdited: true } : s),
+                          }));
+                        }}
+                      >
+                        {idx === 0 && <option value="cover">{t('wfPptLayoutCover')}</option>}
+                        <option value="bullets">{t('wfPptLayoutBullets')}</option>
+                        <option value="comparison">{t('wfPptLayoutCompare')}</option>
+                        <option value="takeaway">{t('wfPptLayoutTakeaway')}</option>
+                        <option value="visual">{t('wfPptLayoutVisual')}</option>
+                        <option value="summary">{t('wfPptLayoutSummary')}</option>
+                      </select>
+                    </label>
                     <label className="field">
                       幻灯片要点（每行一条）
                       <textarea

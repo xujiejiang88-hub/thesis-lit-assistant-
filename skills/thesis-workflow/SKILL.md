@@ -121,7 +121,7 @@ Agents running inside or alongside this repository can reuse these open endpoint
 - **Work**:
   1. **Three-line academic tables (`三线表`)**: Extract real tables directly from CSV/XLSX without modifying numeric values; add table numbers, titles, and source-file notes.
   2. **Figures**: Keep user-uploaded figures with editable captions/placements, and generate clean bar/line charts strictly from numeric columns of user CSV/XLSX files. Allow the user to replace any figure image.
-  3. **Defense / Progress PPT (`.pptx`)**: Draft 6–8 editable slides (cover, research objective, literature synthesis, key figures/tables, conclusions & limitations) with speaker notes, and export `.pptx` (e.g., via MIT `pptxgenjs`).
+  3. **Defense / Progress PPT (`.pptx`)**: Have the AI design 6–8 slides with matching speaker notes and export an editable deck (e.g., via MIT `pptxgenjs`). Use an approved style reference URL and its accompanying brief, or the palette, fonts and layout types extracted from the author's local `.pptx` or `.potx`. Give each page a single finding or question. Use comparison layouts for parallel arguments, visuals for recorded data and a focused conclusion page. [Quarto Clean](https://grantmcdermott.com/quarto-revealjs-clean/demo.html) · [Touying University](https://github.com/touying-typ/touying/blob/main/examples/university.typ) · [SeaSlides Midnight](https://github.com/touying-typ/seaslides#theme-gallery)
   4. Tie each figure or table to one main claim. Open the caption with what the supplied data show. If the result or data are missing, record the proposed figure and required material in the author's notes as a `[TODO: …]`.
 - **Hard check**: Every table cell and chart point must trace to user-provided data.
 
