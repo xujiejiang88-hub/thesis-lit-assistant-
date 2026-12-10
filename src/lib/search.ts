@@ -46,6 +46,10 @@ export function mergePapers(left: Paper, right: Paper): Paper {
     pages: left.pages || right.pages,
     language: left.language === 'zh' || right.language === 'zh' ? 'zh' : left.language || right.language,
     type: left.type || right.type,
+    ...(left.publisher || right.publisher ? { publisher: left.publisher || right.publisher } : {}),
+    ...(left.publicationPlace || right.publicationPlace
+      ? { publicationPlace: left.publicationPlace || right.publicationPlace }
+      : {}),
     sources: [...new Set([...left.sources, ...right.sources])],
   };
 }

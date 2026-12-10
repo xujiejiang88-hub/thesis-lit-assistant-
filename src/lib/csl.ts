@@ -28,6 +28,8 @@ export interface ReferenceInput {
   abstract?: string | null;
   language?: string | null;
   type?: string | null;
+  publisher?: string | null;
+  publicationPlace?: string | null;
 }
 
 export const GBT7714_STYLE_ID = 'china-national-standard-gb-t-7714-2015-numeric';
@@ -143,6 +145,12 @@ export function toCslType(type?: string | null): CSLType {
   if (value === 'book' || value.includes('monograph')) return 'book';
   if (value.includes('proceedings') || value.includes('conference')) return 'paper-conference';
   if (value === 'report') return 'report';
+  if (value === 'electronic' || value === 'webpage' || value === 'online' || value === 'post' || value === 'post-weblog') {
+    return 'webpage';
+  }
+  if (value === 'standard' || value.includes('标准')) return 'standard';
+  if (value === 'patent' || value.includes('专利')) return 'patent';
+  if (value === 'newspaper' || value === 'article-newspaper' || value.includes('报纸')) return 'article-newspaper';
   return 'article-journal';
 }
 
@@ -153,6 +161,10 @@ export function fromCslType(type?: string | null): string {
   if (value === 'book') return 'book';
   if (value === 'paper-conference') return 'proceedings-article';
   if (value === 'report') return 'report';
+  if (value === 'webpage' || value === 'post' || value === 'post-weblog') return 'electronic';
+  if (value === 'standard') return 'standard';
+  if (value === 'patent') return 'patent';
+  if (value === 'article-newspaper') return 'newspaper';
   return 'journal-article';
 }
 
@@ -176,6 +188,8 @@ export function toCslItem(
   const authors = input.authors.map(toCslAuthor).filter((item): item is CSLName => item !== null);
   const title = plainText(input.title) || (chinese ? '无题名' : 'Untitled');
   const venue = plainText(input.venue ?? '');
+  const publisherName = plainText(input.publisher ?? '');
+  const place = plainText(input.publicationPlace ?? '');
   const doi = normalizeDoi(input.doi);
   const pages = normalizePages(input.pages);
   const oaOrRecordUrl =
@@ -183,6 +197,8 @@ export function toCslItem(
     safeHttpUrl(input.oaUrl) ??
     safeHttpUrl(input.recordUrl) ??
     null;
+  // GB/T appends a URL for web pages. Journal DOIs already render as [J/OL];
+  // an extra OA link would repeat that access path.
 
   const item: CSL = {
     id: options.id ?? options.citationKey ?? (doi ? `doi:${doi}` : 'ref-1'),
@@ -199,13 +215,18 @@ export function toCslItem(
   } else if (options.allowAnonymous) {
     item.author = [{ literal: chinese ? '佚名' : 'ANON' }];
   }
-  if (venue) {
-    if (type === 'book' || type === 'thesis' || type === 'report') {
-      item.publisher = venue;
-    } else {
-      item['container-title'] = venue;
-    }
+  if (type === 'book' || type === 'thesis' || type === 'report' || type === 'standard') {
+    const publishingHouse = publisherName || venue;
+    if (publishingHouse) item.publisher = publishingHouse;
+  } else if (type === 'paper-conference') {
+    if (venue) item['container-title'] = venue;
+    if (publisherName) item.publisher = publisherName;
+  } else {
+    if (venue) item['container-title'] = venue;
+    if (publisherName && publisherName !== venue) item.publisher = publisherName;
   }
+  if (place) item['publisher-place'] = place;
+  if (type === 'article-newspaper') item.genre = 'newspaper';
   if (input.year && input.year > 0) {
     item.issued = { 'date-parts': [[Math.round(input.year)]] };
   }
@@ -213,7 +234,7 @@ export function toCslItem(
   if (input.issue?.trim()) item.issue = input.issue.trim();
   if (pages) item.page = pages;
   if (doi) item.DOI = doi;
-  if (options.includeUrl && oaOrRecordUrl) {
+  if ((options.includeUrl || type === 'webpage') && oaOrRecordUrl) {
     item.URL = oaOrRecordUrl;
   }
   if (options.includeAbstract && input.abstract?.trim()) {
@@ -245,26 +266,55 @@ function cslNameToAuthor(raw: unknown): AuthorName | null {
   return { displayName: fullFamily || given, given: given || null, family: fullFamily || null };
 }
 
-function extractCslYear(item: Record<string, unknown>): number | null {
-  const issued = item.issued as Record<string, unknown> | undefined;
-  const dateParts = issued?.['date-parts'];
+function yearFromCslDate(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null;
+  const date = value as Record<string, unknown>;
+  const dateParts = date['date-parts'];
   if (Array.isArray(dateParts) && Array.isArray(dateParts[0])) {
     const first = Number(dateParts[0][0]);
     if (Number.isInteger(first) && first >= 1000 && first <= 2199) return first;
   }
-  const raw = typeof issued?.raw === 'string' ? issued.raw : typeof issued?.literal === 'string' ? issued.literal : '';
+  const raw = typeof date.raw === 'string' ? date.raw : typeof date.literal === 'string' ? date.literal : '';
   const match = raw.match(/\b(?:1\d{3}|20\d{2}|21\d{2})\b/);
   return match ? Number(match[0]) : null;
+}
+
+function extractCslYear(item: Record<string, unknown>): number | null {
+  return (
+    yearFromCslDate(item.issued) ??
+    yearFromCslDate(item['event-date']) ??
+    yearFromCslDate(item['available-date'])
+  );
+}
+
+function cslPlain(item: Record<string, unknown>, key: string): string {
+  const value = item[key];
+  if (typeof value === 'string' || typeof value === 'number') return plainText(String(value));
+  if (Array.isArray(value)) {
+    const text = value.find((entry) => typeof entry === 'string' && entry.trim());
+    return typeof text === 'string' ? plainText(text) : '';
+  }
+  return '';
+}
+
+function namesFromCsl(value: unknown): AuthorName[] {
+  if (typeof value === 'string' && value.trim()) {
+    return value
+      .split(/[;；]/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .map((displayName) => ({ displayName, given: null, family: null }));
+  }
+  if (!Array.isArray(value)) return [];
+  return value.map(cslNameToAuthor).filter((author): author is AuthorName => author !== null);
 }
 
 export function cslItemToPaper(item: Record<string, unknown>): Paper | null {
   const title = plainText(typeof item.title === 'string' ? item.title : '');
   if (!title) return null;
 
-  const rawAuthors = Array.isArray(item.author) ? item.author : [];
-  const authors = rawAuthors
-    .map(cslNameToAuthor)
-    .filter((author): author is AuthorName => author !== null);
+  const authors = namesFromCsl(item.author);
+  const resolvedAuthors = authors.length > 0 ? authors : namesFromCsl(item.reporter);
 
   const rawUrl = typeof item.URL === 'string' ? item.URL : '';
   const recordUrl = safeHttpUrl(rawUrl);
@@ -274,9 +324,15 @@ export function cslItemToPaper(item: Record<string, unknown>): Paper | null {
     (recordUrl && /^https?:\/\/(?:dx\.)?doi\.org\//i.test(recordUrl) ? normalizeDoi(recordUrl) : null);
 
   const year = extractCslYear(item);
-  const containerTitle = typeof item['container-title'] === 'string' ? item['container-title'] : '';
-  const publisher = typeof item.publisher === 'string' ? item.publisher : '';
-  const venue = plainText(containerTitle || publisher);
+  const genre = cslPlain(item, 'genre').toLowerCase();
+  let type = fromCslType(typeof item.type === 'string' ? item.type : null);
+  if (genre === 'newspaper' || genre.includes('报纸')) type = 'newspaper';
+  const containerTitle = cslPlain(item, 'container-title');
+  const eventTitle = cslPlain(item, 'event-title') || cslPlain(item, 'event');
+  const publisher = cslPlain(item, 'publisher');
+  const publicationPlace = cslPlain(item, 'publisher-place') || cslPlain(item, 'event-place');
+  // Conference proceedings live in container-title or event-title, not the publisher.
+  const venue = containerTitle || eventTitle || publisher;
   const page = typeof item.page === 'string' || typeof item.page === 'number' ? normalizePages(String(item.page)) : '';
   const volume = typeof item.volume === 'string' || typeof item.volume === 'number' ? String(item.volume).trim() : '';
   const issue = typeof item.issue === 'string' || typeof item.issue === 'number' ? String(item.issue).trim() : '';
@@ -286,15 +342,14 @@ export function cslItemToPaper(item: Record<string, unknown>): Paper | null {
       ? 'zh'
       : null;
   const abstract = typeof item.abstract === 'string' ? plainText(item.abstract) : '';
-  const type = fromCslType(typeof item.type === 'string' ? item.type : null);
 
   return {
     id: doi
       ? `doi:${doi}`
-      : `imported:${JSON.stringify([normalizeTitle(title), year ?? '', authors[0]?.displayName ?? ''])}`,
+      : `imported:${JSON.stringify([normalizeTitle(title), year ?? '', resolvedAuthors[0]?.displayName ?? ''])}`,
     doi,
     title,
-    authors,
+    authors: resolvedAuthors,
     year,
     venue,
     citations: null,
@@ -307,6 +362,8 @@ export function cslItemToPaper(item: Record<string, unknown>): Paper | null {
     pages: page || null,
     language,
     type,
+    publisher: publisher || null,
+    publicationPlace: publicationPlace || null,
     sources: ['imported'],
   };
 }

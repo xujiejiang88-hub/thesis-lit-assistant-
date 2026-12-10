@@ -1,4 +1,4 @@
-import { createCite, parseWesternAuthor, toCslItem, type ReferenceInput } from './csl';
+import { createCite, parseWesternAuthor, toCslItem, toCslType, type ReferenceInput } from './csl';
 import { safeHttpUrl } from './text';
 
 const STOPWORDS = new Set([
@@ -119,6 +119,33 @@ function cleanBibEntry(raw: string, hasRawBracesInTitle: boolean): string {
   return cleanedLines.join('\n');
 }
 
+const BIB_ENTRY_TYPE: Record<string, string> = {
+  electronic: 'online',
+  webpage: 'online',
+  standard: 'standard',
+  patent: 'patent',
+};
+
+function withBibEntryType(entry: string, type: string | null | undefined): string {
+  const mapped = BIB_ENTRY_TYPE[(type ?? '').toLowerCase().trim()];
+  if (!mapped) return entry;
+  return entry.replace(/^@[A-Za-z]+\{/, `@${mapped}{`);
+}
+
+function ensureBibField(entry: string, field: string, value: string | null | undefined): string {
+  const text = value?.trim();
+  if (!text || !entry || new RegExp(`(?:^|\\n)\\s*${field}\\s*=`, 'i').test(entry)) return entry;
+  const lines = entry.split('\n');
+  let close = lines.length - 1;
+  while (close >= 0 && lines[close]?.trim() === '') close -= 1;
+  if (close < 1 || lines[close]?.trim() !== '}') return entry;
+  const previous = lines[close - 1];
+  if (previous && !previous.trim().endsWith(',')) lines[close - 1] = `${previous},`;
+  const escaped = text.replace(/\\/g, '\\\\').replace(/[{}]/g, (ch) => `\\${ch}`);
+  lines.splice(close, 0, `  ${field} = {${escaped}}`);
+  return lines.join('\n');
+}
+
 /**
  * Formats a single BibTeX entry via @citation-js/plugin-bibtex with
  * Better-BibTeX-style stable keys and cleaned fields (including legal OA URL when present).
@@ -128,7 +155,11 @@ export function formatBibTeX(input: ReferenceInput, key = bibKey(input)): string
   const csl = toCslItem(input, { id: key, citationKey: key, includeUrl });
   const cite = createCite([csl]);
   const raw = cite.format('bibtex') as string;
-  return cleanBibEntry(raw, /[{}]/.test(input.title));
+  let entry = withBibEntryType(cleanBibEntry(raw, /[{}]/.test(input.title)), input.type);
+  if (toCslType(input.type) === 'paper-conference') {
+    entry = ensureBibField(entry, 'publisher', input.publisher);
+  }
+  return entry;
 }
 
 export function formatBibTeXList(items: readonly ReferenceInput[]): string {
