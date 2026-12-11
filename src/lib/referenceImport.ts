@@ -22,9 +22,36 @@ export function referenceType(raw: string): string {
   if (/^(thes|dissertation|thesis)$|学位|硕士|博士|thesis|dissertation/.test(type)) return 'dissertation';
   if (/^(chap|echap|book-section)$|chapter|book section|图书章节/.test(type)) return 'book-chapter';
   if (/conference|proceedings|会议|^(conf|cpa|cpaper)$/.test(type)) return 'proceedings-article';
+  if (/^(elec|web|online|webpage|electronic)$|电子文献|电子资源|网页|web\s*page|electronic\s+(?:source|article|resource)/.test(type)) {
+    return 'electronic';
+  }
+  if (/^(stand|standard)$|标准/.test(type)) return 'standard';
+  if (/^(pat|patent)$|专利/.test(type)) return 'patent';
+  if (/^(news|newspaper)$|报纸|newspaper/.test(type)) return 'newspaper';
   if (/\bbook\b|图书|专著/.test(type)) return 'book';
   if (/report|报告|^rprt$/.test(type)) return 'report';
   return 'journal-article';
+}
+
+function isGenericReferenceType(type: string | null): boolean {
+  return !type || type === 'journal-article' || type === 'article';
+}
+
+/** Keep a specific citation-js type when the line parser only has its journal default. */
+function preferredType(primary: string | null, fallback: string | null): string | null {
+  if (!isGenericReferenceType(primary)) return primary;
+  if (!isGenericReferenceType(fallback)) return fallback;
+  return primary ?? fallback;
+}
+
+function preferredVenue(primary: Paper, fallback: Paper): string {
+  const conference = primary.type === 'proceedings-article' || fallback.type === 'proceedings-article';
+  if (!conference) return primary.venue || fallback.venue;
+  const publishers = new Set(
+    [primary.publisher, fallback.publisher].filter((value): value is string => Boolean(value?.trim())),
+  );
+  const proceedings = [primary.venue, fallback.venue].find((venue) => venue.trim() && !publishers.has(venue));
+  return proceedings || primary.venue || fallback.venue;
 }
 
 function makePaper(fields: Fields): Paper | null {
@@ -40,33 +67,40 @@ function makePaper(fields: Fields): Paper | null {
   const start = first(fields, 'start');
   const end = first(fields, 'end');
   const pages = first(fields, 'pages') || (start && end && start !== end ? `${start}-${end}` : start || end);
-  const venue = plainText(first(fields, 'journal', 'venue', 'publisher'));
+  const publisher = plainText(first(fields, 'publisher'));
+  const publicationPlace = plainText(first(fields, 'place'));
+  const venue = plainText(first(fields, 'journal', 'venue')) || publisher;
   return {
     id: doi ? `doi:${doi}` : `imported:${JSON.stringify([normalizeTitle(title), year ?? '', authors[0]?.displayName ?? ''])}`,
     title, authors, doi, year: year ? Number(year) : null, venue, recordUrl,
     abstract: plainText(first(fields, 'abstract')), citations: null,
     isOpenAccess: false, oaUrl: null, volume: first(fields, 'volume') || null,
     issue: first(fields, 'issue') || null, pages: pages || null, language: first(fields, 'language') || (hasCjk(title) ? 'zh' : null),
-    type: referenceType(first(fields, 'type', 'databaseType')), sources: ['imported'],
+    type: referenceType(first(fields, 'type', 'databaseType')),
+    publisher: publisher || null,
+    publicationPlace: publicationPlace || null,
+    sources: ['imported'],
   };
 }
 
 const RIS: Record<string, string> = {
   TY: 'type', TI: 'title', T1: 'title', AU: 'author', A1: 'author', PY: 'year', Y1: 'year', DA: 'year',
   JO: 'venue', JF: 'journal', T2: 'venue', JA: 'venue', J2: 'venue', VL: 'volume', IS: 'issue',
-  SP: 'start', EP: 'end', DO: 'doi', UR: 'url', AB: 'abstract', N2: 'abstract', PB: 'publisher', LA: 'language',
+  SP: 'start', EP: 'end', DO: 'doi', UR: 'url', AB: 'abstract', N2: 'abstract', PB: 'publisher', CY: 'place', LA: 'language',
 };
 const ENDNOTE: Record<string, string> = {
-  '0': 'type', R: 'doi', T: 'title', A: 'author', D: 'year', J: 'journal', B: 'venue', I: 'publisher',
+  '0': 'type', R: 'doi', T: 'title', A: 'author', D: 'year', J: 'journal', B: 'venue', I: 'publisher', C: 'place',
   V: 'volume', N: 'issue', P: 'pages', U: 'url', X: 'abstract', G: 'language',
 };
 const REFWORKS: Record<string, string> = {
   RT: 'type', T1: 'title', A1: 'author', YR: 'year', JF: 'journal', T2: 'venue',
-  VO: 'volume', IS: 'issue', SP: 'start', OP: 'end', DO: 'doi', UL: 'url', AB: 'abstract', PB: 'publisher',
+  VO: 'volume', IS: 'issue', SP: 'start', OP: 'end', DO: 'doi', UL: 'url', AB: 'abstract', PB: 'publisher', PP: 'place',
 };
 const NAMES: Record<string, string> = {
   'reference type': 'type', type: 'type', title: 'title', author: 'author', authors: 'author',
   journal: 'journal', 'secondary title': 'venue', 'conference name': 'venue', publisher: 'publisher',
+  'place published': 'place', 'place of publication': 'place', 'publication place': 'place',
+  出版地: 'place', 'place-出版地': 'place', 出版者: 'publisher', 'publisher-出版者': 'publisher',
   year: 'year', date: 'year', volume: 'volume', issue: 'issue', pages: 'pages', doi: 'doi',
   url: 'url', abstract: 'abstract', language: 'language', 'sourcedatabase-来源库': 'databaseType', 'srcdatabase-来源库': 'databaseType',
   'title-题名': 'title', 'author-作者': 'author', 'source-文献来源': 'venue', 'year-年': 'year',
@@ -134,12 +168,17 @@ export function parseTaggedReferences(text: string): ImportReport {
         const merged = cslPapers.map((paper, index) => {
           const fb = fallback.papers[index];
           if (!fb) return paper;
+          const type = preferredType(paper.type, fb.type);
+          const publisher = paper.publisher || fb.publisher || null;
+          const publicationPlace = paper.publicationPlace || fb.publicationPlace || null;
+          const merged = { ...paper, type, publisher, publicationPlace };
           return {
-            ...paper,
+            ...merged,
+            authors: paper.authors.length > 0 ? paper.authors : fb.authors,
             abstract: fb.abstract.length > paper.abstract.length ? fb.abstract : paper.abstract,
-            venue: paper.venue || fb.venue,
+            year: paper.year ?? fb.year,
+            venue: preferredVenue(merged, fb),
             pages: paper.pages || fb.pages,
-            type: fb.type || paper.type,
             recordUrl: paper.recordUrl || fb.recordUrl,
           };
         });
@@ -210,6 +249,7 @@ export function parseEndNoteXml(xml: string): ImportReport {
       type: [record.querySelector('ref-type')?.getAttribute('name') ?? read('ref-type')[0] ?? ''],
       title: read('titles > title'), author: read('contributors > authors > author'),
       journal: read('periodical > full-title'), venue: read('titles > secondary-title'), publisher: read('publisher'),
+      place: read('pub-location'),
       year: read('dates > year'), language: read('language'),
       pages: read('pages'), volume: read('volume'), issue: read('number'), doi: read('electronic-resource-num'),
       abstract: read('abstract'), url: read('urls > related-urls > url'),

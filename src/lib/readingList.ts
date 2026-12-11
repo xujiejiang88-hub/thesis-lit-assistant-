@@ -62,6 +62,10 @@ function asPaper(value: unknown): Paper | null {
     pages: typeof record.pages === 'string' ? record.pages : null,
     language: typeof record.language === 'string' ? record.language : null,
     type: typeof record.type === 'string' ? record.type : null,
+    ...(typeof record.publisher === 'string' && record.publisher.trim() ? { publisher: record.publisher.trim() } : {}),
+    ...(typeof record.publicationPlace === 'string' && record.publicationPlace.trim()
+      ? { publicationPlace: record.publicationPlace.trim() }
+      : {}),
     sources,
   };
 }

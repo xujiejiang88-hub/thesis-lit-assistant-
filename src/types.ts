@@ -28,6 +28,10 @@ export interface Paper {
   pages: string | null;
   language: string | null;
   type: string | null;
+  /** Publishing house, university, or standards body. Omitted on older saved papers. */
+  publisher?: string | null;
+  /** City of publication (RIS CY, BibTeX address, EndNote %C). Omitted on older saved papers. */
+  publicationPlace?: string | null;
   sources: PaperSource[];
 }
 

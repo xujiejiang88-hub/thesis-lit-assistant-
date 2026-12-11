@@ -76,6 +76,25 @@ describe('GB/T 7714-2015', () => {
     ).toBe('SMITH J, DOE A, LEE B. Title[J/OL]. Nature, 2020. DOI:10.1038/s41586-020-0001-1.');
   });
 
+  it('does not append an open-access URL to a DOI journal article', () => {
+    expect(
+      formatGbt7714({
+        authors: [
+          { displayName: 'John Smith', given: 'John', family: 'Smith' },
+          { displayName: 'Anne Doe', given: 'Anne', family: 'Doe' },
+          { displayName: 'Bo Lee', given: 'Bo', family: 'Lee' },
+        ],
+        title: 'Title',
+        venue: 'Nature',
+        year: 2020,
+        doi: '10.1038/s41586-020-0001-1',
+        oaUrl: 'https://example.org/open.pdf',
+        pdfUrl: 'https://example.org/open.pdf',
+        type: 'journal-article',
+      }),
+    ).toBe('SMITH J, DOE A, LEE B. Title[J/OL]. Nature, 2020. DOI:10.1038/s41586-020-0001-1.');
+  });
+
   it('builds initials from a display name and keeps a Chinese author on an English paper', () => {
     expect(
       formatGbt7714({
