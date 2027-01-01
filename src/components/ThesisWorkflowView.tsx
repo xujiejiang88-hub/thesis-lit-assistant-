@@ -1949,6 +1949,7 @@ export function ThesisWorkflowView({
                               {read.claims.map((claim, index) => (
                                 <p key={`${claim.location}-${index}`}>
                                   <span className="badge">{claim.location}</span> {claim.text}
+                                  {claim.unverified ? <small> {t('wfDeepReadUnverifiedImage')}</small> : null}
                                   {claim.evidence && claim.evidence !== claim.text ? <small> {claim.evidence}</small> : null}
                                 </p>
                               ))}

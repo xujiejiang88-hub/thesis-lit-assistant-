@@ -542,6 +542,7 @@ export const en: Messages = {
   wfDeepBasisFiguresPlain: 'Full text and figures',
   wfDeepReadPages: '{pages} pages',
   wfDeepReadPagesTruncated: '{read}/{total} pages processed; later pages skipped',
+  wfDeepReadUnverifiedImage: 'Model read the page image only; not verified',
   wfSearchQueryPlaceholder: 'One query per line. Example: lithium-ion cathode coating',
   wfSearchQueryHint: 'One query per line. Up to 6 are actually searched. Click "Run this step" after editing. Manual queries stay protected and are not silently overwritten.',
   wfSearchQueryEmpty: 'No search query yet. Running this step will search OpenAlex and Crossref for "{query}". A full Chinese sentence often misses relevant papers — put one keyword or phrase on each line, and add an English line if you can.',

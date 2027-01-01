@@ -89,6 +89,8 @@ export interface LocatedClaim {
   kind: 'method' | 'result' | 'limitation' | 'support' | 'contrast';
   /** True when the evidence comes from a rendered page image, not the text layer. */
   imageDerived?: boolean;
+  /** True when a page image was read but the text layer was empty, so the numbers were not checked. */
+  unverified?: boolean;
 }
 
 export interface DeepRead {
