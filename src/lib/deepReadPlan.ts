@@ -118,9 +118,9 @@ export interface ClaimPageText {
 const IMAGE_PLACEHOLDER = '（模型阅读页面图片，原文文字层为空或未抽出）';
 
 const FULLWIDTH_DIGITS = /[０-９]/g;
-const THOUSANDS = /(\d)[,，\u00a0\u202f ](?=\d{3}(?:\D|$))/g;
+const THOUSANDS = /(\d)[,，\u00a0\u202f](?=\d{3}(?:\D|$))/g;
 
-/** Fold full-width digits and thousand separators so ６４, 1,200, and 64 still compare as the same value. */
+/** Fold full-width digits and thousand separators so ６４, 1,200, and 64 still compare as the same value. Ordinary spaces stay separators, because PDF text often places unrelated numbers next to each other. */
 function normalizeNumberText(text: string): string {
   return text
     .replace(FULLWIDTH_DIGITS, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0))
@@ -229,9 +229,9 @@ function evidenceAppearsIn(layer: string, evidence: string): boolean {
   const haystack = layer.toLowerCase();
   const needle = evidence.toLowerCase();
   if (!needle) return false;
-  if (needle.length >= 12) return haystack.includes(needle);
+  if (needle.length >= 12 || /\p{Script=Han}/u.test(needle)) return haystack.includes(needle);
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'u').test(haystack);
+  return new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:$|[^A-Za-z0-9])`).test(haystack);
 }
 
 function verifyImageClaim(

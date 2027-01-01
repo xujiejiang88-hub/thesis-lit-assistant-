@@ -506,6 +506,9 @@ export async function analyzeReading(options: {
           ...note,
           sentToModel: note.page === null ? sentCaptions.has(note.caption) : sentPages.includes(note.page),
         })),
+        relationDetail: options.topic.trim()
+          ? `模型已读页面图片，但没有可核验的文字笔记，未判断「${options.topic.trim().slice(0, 80)}」与本文的支持或对照关系。`
+          : '模型已读页面图片，但没有可核验的文字笔记，未判断与课题的支持或对照关系。',
         caveat: `${caveatFor(options.prepared, true, imagesSent, vision, limits.maxImages, sentPages, userImages.length > 0)} 页面图片上的读数没有文字层可核验，方法和结果只保留原文摘录。`,
       };
     }

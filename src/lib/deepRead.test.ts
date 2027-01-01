@@ -160,6 +160,18 @@ describe('deep read of a legal PDF', () => {
       [{ page: 2, text: 'scan shows the catalyst' }],
     )).toEqual([]);
     expect(verifyLocatedClaims(
+      [{ text: '图中读到 64', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] 效率64%',
+      [2],
+      [{ page: 2, text: '效率64%' }],
+    )[0]?.evidence).toBe('64');
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到铜箔', evidence: '铜箔', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] 图中铜箔催化剂',
+      [2],
+      [{ page: 2, text: '图中铜箔催化剂' }],
+    )[0]?.evidence).toBe('铜箔');
+    expect(verifyLocatedClaims(
       [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true }],
       'no matching text layer',
       [2],
@@ -615,6 +627,8 @@ describe('deep-read claim honesty gates', () => {
     expect(numbersGroundedIn('样本有 1200 个', 'the sample contained 1,200 particles')).toBe(true);
     expect(numbersGroundedIn('效率 64', '效率达到６４')).toBe(true);
     expect(numbersGroundedIn('效率 99', '效率达到 64.')).toBe(false);
+    expect(claimNumbers('1.5 200')).toEqual(['1.5', '200']);
+    expect(claimNumbers('64 200')).toEqual(['64', '200']);
     const ended = 'Faradaic efficiency reached 64.';
     expect(verifyLocatedClaims(
       [{ text: '法拉第效率达到 64', evidence: ended, location: 'p.1', kind: 'result' }],
@@ -674,6 +688,8 @@ describe('deep-read claim honesty gates', () => {
     expect(read.claims[0]).toMatchObject({ unverified: true, imageDerived: true });
     expect(read.methods).not.toContain('催化剂稳定');
     expect(read.keyResults.every((item) => !item.text.includes('催化剂稳定'))).toBe(true);
+    expect(read.relationDetail).not.toContain('未调用模型');
+    expect(read.caveat).not.toContain('没有调用模型');
   });
 
   it('falls back from invented method numbers to a verified excerpt, and keeps typeset on verified claims', async () => {
