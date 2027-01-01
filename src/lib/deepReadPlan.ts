@@ -233,6 +233,15 @@ function isLetterOrNumber(char: string | undefined): boolean {
   return Boolean(char && /[\p{L}\p{N}]/u.test(char));
 }
 
+function isDigit(char: string | undefined): boolean {
+  return Boolean(char && /\p{Nd}/u.test(char));
+}
+
+/** Unit symbols such as μ or µ. ASCII letters stay part of the token, so 12th and 12e-3 are not the quote 12. */
+function isUnitLetter(char: string | undefined): boolean {
+  return Boolean(char && /\p{L}/u.test(char) && !/[A-Za-z]/.test(char) && !isHan(char));
+}
+
 function evidenceAppearsIn(layer: string, evidence: string): boolean {
   const haystack = layer.toLowerCase();
   const needle = evidence.toLowerCase();
@@ -246,11 +255,8 @@ function evidenceAppearsIn(layer: string, evidence: string): boolean {
     const after = haystack[index + needle.length];
     const leftOk = !before || isHan(before) || !isLetterOrNumber(before);
     const last = needle[needle.length - 1];
-    const rightOk = !after
-      || isHan(after)
-      || !isLetterOrNumber(after)
-      || !isLetterOrNumber(last)
-      || (/\d/.test(last ?? '') && /\p{L}/u.test(after) && !/\p{N}/u.test(after));
+    const unitFollowsValue = (isDigit(last) || last === '%' || last === '％') && isUnitLetter(after);
+    const rightOk = !after || isHan(after) || !isLetterOrNumber(after) || unitFollowsValue;
     if (leftOk && rightOk) return true;
     from = index + 1;
   }

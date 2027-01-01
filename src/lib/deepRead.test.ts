@@ -184,6 +184,36 @@ describe('deep read of a legal PDF', () => {
       [{ page: 2, text: 'yield 64%μm' }],
     )[0]?.evidence).toBe('64%');
     expect(verifyLocatedClaims(
+      [{ text: '图中读到 １２', evidence: '１２', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] width １２μm',
+      [2],
+      [{ page: 2, text: 'width １２μm' }],
+    )[0]?.evidence).toBe('１２');
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 12', evidence: '12', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] the 12th sample',
+      [2],
+      [{ page: 2, text: 'the 12th sample' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 12', evidence: '12', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] rate 12e-3',
+      [2],
+      [{ page: 2, text: 'rate 12e-3' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到区间', evidence: '12-', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] range 12-15',
+      [2],
+      [{ page: 2, text: 'range 12-15' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到样本量', evidence: 'n=', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] reported n=12',
+      [2],
+      [{ page: 2, text: 'reported n=12' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
       [{ text: '图中读到 64', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
       '[p.2] 效率64%',
       [2],
