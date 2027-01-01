@@ -485,15 +485,31 @@ export async function analyzeReading(options: {
         ...options,
         prepared: { ...options.prepared, text: chunk.text || options.prepared.text },
       }, images, pageImages.map((image) => image.page), options.signal);
+      const chunkHasText = Boolean(chunk.text.trim());
       claims.push(...verifyLocatedClaims(
         parsed.claims,
-        chunk.text || corpus,
+        chunkHasText ? chunk.text : corpus,
         pageImages.map((image) => image.page),
-        chunk.pages,
+        chunkHasText ? chunk.pages : options.prepared.pages,
       ));
     }
     if (!claims.length) return buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
-    const reduced = await askReading(options.config, options, [], [], options.signal, claims);
+    const verifiedNotes = claims.filter((claim) => !claim.unverified);
+    if (!verifiedNotes.length) {
+      const fallback = buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
+      const textBasis = options.prepared.basis === 'full-text' || options.prepared.basis === 'full-text+figures';
+      return {
+        ...fallback,
+        basis: textBasis ? (imagesSent ? 'full-text+figures' : 'full-text') : options.prepared.basis,
+        claims,
+        figureNotes: options.prepared.figureNotes.map((note) => ({
+          ...note,
+          sentToModel: note.page === null ? sentCaptions.has(note.caption) : sentPages.includes(note.page),
+        })),
+        caveat: `${caveatFor(options.prepared, true, imagesSent, vision, limits.maxImages, sentPages, userImages.length > 0)} 页面图片上的读数没有文字层可核验，方法和结果只保留原文摘录。`,
+      };
+    }
+    const reduced = await askReading(options.config, options, [], [], options.signal, verifiedNotes);
     const relation = ['supports', 'contrasts', 'background', 'unclear'].includes(String(reduced.relation))
       ? (reduced.relation as DeepRead['relation'])
       : 'unclear';

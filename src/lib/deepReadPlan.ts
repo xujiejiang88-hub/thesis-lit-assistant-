@@ -117,9 +117,21 @@ export interface ClaimPageText {
 
 const IMAGE_PLACEHOLDER = '（模型阅读页面图片，原文文字层为空或未抽出）';
 
-/** Digit tokens such as 64, 64.2. Used to stop a claim from adding a number the evidence never stated. */
+const FULLWIDTH_DIGITS = /[０-９]/g;
+const THOUSANDS = /(\d)[,，\u00a0\u202f ](?=\d{3}(?:\D|$))/g;
+
+/** Fold full-width digits and thousand separators so ６４, 1,200, and 64 still compare as the same value. */
+function normalizeNumberText(text: string): string {
+  return text
+    .replace(FULLWIDTH_DIGITS, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0xFEE0))
+    .replace(/．/g, '.')
+    .replace(THOUSANDS, '$1')
+    .replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2');
+}
+
+/** Digit tokens such as 64, 64.2. A trailing sentence period is punctuation, not part of the number. */
 export function claimNumbers(text: string): string[] {
-  return [...text.matchAll(/(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?![A-Za-z0-9.])/g)].map((match) => match[0]!);
+  return [...normalizeNumberText(text).matchAll(/(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?!\d)/g)].map((match) => match[0]!);
 }
 
 export function numbersGroundedIn(text: string, source: string): boolean {
@@ -202,7 +214,8 @@ function verifyTextClaim(
   if (!numbersGroundedIn(text, quoted)) return null;
   const matchedPages = pages.filter((page) => page.text.replace(/\s+/g, ' ').toLowerCase().includes(quoted.toLowerCase()));
   const claimed = pageNumberFrom(location);
-  if (pages.length) {
+  const pagesHaveText = pages.some((page) => page.text.trim());
+  if (pagesHaveText) {
     const page = claimed && matchedPages.some((item) => item.page === claimed)
       ? claimed
       : matchedPages[0]?.page;
@@ -210,6 +223,15 @@ function verifyTextClaim(
     return { text, evidence: quoted, location: `p.${page}`, kind };
   }
   return { text, evidence: quoted, location: claimed ? '摘要' : location, kind };
+}
+
+function evidenceAppearsIn(layer: string, evidence: string): boolean {
+  const haystack = layer.toLowerCase();
+  const needle = evidence.toLowerCase();
+  if (!needle) return false;
+  if (needle.length >= 12) return haystack.includes(needle);
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'u').test(haystack);
 }
 
 function verifyImageClaim(
@@ -226,7 +248,7 @@ function verifyImageClaim(
   if (!layer) {
     return { text, evidence, location: imageLocation(page), kind, imageDerived: true, unverified: true };
   }
-  if (evidence === IMAGE_PLACEHOLDER || !layer.toLowerCase().includes(evidence.toLowerCase())) return null;
+  if (evidence === IMAGE_PLACEHOLDER || !evidenceAppearsIn(layer, evidence)) return null;
   if (!numbersGroundedIn(text, layer) || !numbersGroundedIn(evidence, layer)) return null;
   return { text, evidence, location: imageLocation(page), kind, imageDerived: true };
 }

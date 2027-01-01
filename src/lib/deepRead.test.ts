@@ -13,7 +13,7 @@ import {
   verifyLocatedClaims,
   type PreparedReading,
 } from './deepRead';
-import { chunkPages, estimateDeepReadCost, planVisionPages } from './deepReadPlan';
+import { chunkPages, claimNumbers, estimateDeepReadCost, numbersGroundedIn, planVisionPages } from './deepReadPlan';
 import { buildPdfPages } from './simplePdf';
 import { arxivPdfUrl, candidatePdfUrls, isLegalAutomaticPdfUrl, pmcPdfUrl } from './fullText';
 import { captionsFromPages, extractPdf, selectReadingPages } from './pdfExtract';
@@ -152,6 +152,12 @@ describe('deep read of a legal PDF', () => {
       '[p.2] scan shows no number',
       [2],
       [{ page: 2, text: 'scan shows no number' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到催化剂', evidence: 'cat', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] scan shows the catalyst',
+      [2],
+      [{ page: 2, text: 'scan shows the catalyst' }],
     )).toEqual([]);
     expect(verifyLocatedClaims(
       [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true }],
@@ -604,6 +610,70 @@ describe('deep-read claim honesty gates', () => {
       [],
       pages,
     )[0]?.location).toBe('p.1');
+    expect(claimNumbers('Faradaic efficiency reached 64.')).toEqual(['64']);
+    expect(numbersGroundedIn('法拉第效率达到 64%', 'Faradaic efficiency reached 64.')).toBe(true);
+    expect(numbersGroundedIn('样本有 1200 个', 'the sample contained 1,200 particles')).toBe(true);
+    expect(numbersGroundedIn('效率 64', '效率达到６４')).toBe(true);
+    expect(numbersGroundedIn('效率 99', '效率达到 64.')).toBe(false);
+    const ended = 'Faradaic efficiency reached 64.';
+    expect(verifyLocatedClaims(
+      [{ text: '法拉第效率达到 64', evidence: ended, location: 'p.1', kind: 'result' }],
+      `[p.1] ${ended}`,
+      [],
+      [{ page: 1, text: ended }],
+    )[0]?.text).toBe('法拉第效率达到 64');
+    expect(verifyLocatedClaims(
+      [{ text: '法拉第效率', evidence: sentence, location: 'p.1', kind: 'result' }],
+      `[p.1] ${sentence}`,
+      [],
+      [{ page: 1, text: '' }],
+    )[0]?.evidence).toBe(sentence);
+  });
+
+  it('keeps unverified image notes off the summary reducer', async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? '');
+      const content = body.includes('已核验的分段笔记')
+        ? JSON.stringify({
+          methods: '扫描页显示催化剂稳定',
+          keyResults: [],
+          limitations: '图中没有对照',
+          relation: 'unclear',
+          relationDetail: '扫描页支持该判断',
+        })
+        : JSON.stringify({
+          claims: [{
+            text: '扫描页显示催化剂稳定',
+            evidence: '催化剂稳定',
+            location: 'page image (model-read) p.2',
+            kind: 'result',
+            imageDerived: true,
+          }],
+        });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(pdfExtract, 'renderPdfPageJpeg').mockImplementation(async () => 'data:image/jpeg;base64,AAAA');
+    const read = await analyzeReading({
+      config: visionConfig,
+      topic: '铜基催化剂',
+      paper,
+      prepared: preparedFixture({
+        text: '',
+        pages: [{ page: 2, text: '' }],
+        scannedPages: [2],
+        figurePages: [],
+        figureNotes: [{ caption: 'p.2 扫描页', page: 2, sentToModel: false }],
+        pdfBytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]),
+      }),
+      figureImages: [],
+      userFindings: [],
+    });
+    const bodies = fetchMock.mock.calls.map((call) => String(call[1]?.body ?? '')).join('\n');
+    expect(bodies).not.toContain('已核验的分段笔记');
+    expect(read.claims[0]).toMatchObject({ unverified: true, imageDerived: true });
+    expect(read.methods).not.toContain('催化剂稳定');
+    expect(read.keyResults.every((item) => !item.text.includes('催化剂稳定'))).toBe(true);
   });
 
   it('falls back from invented method numbers to a verified excerpt, and keeps typeset on verified claims', async () => {
