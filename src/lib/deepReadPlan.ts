@@ -231,7 +231,7 @@ function evidenceAppearsIn(layer: string, evidence: string): boolean {
   if (!needle) return false;
   if (needle.length >= 12 || /\p{Script=Han}/u.test(needle)) return haystack.includes(needle);
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^A-Za-z0-9])${escaped}(?:$|[^A-Za-z0-9])`).test(haystack);
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}]|\\p{Script=Han})${escaped}(?:$|[^\\p{L}\\p{N}]|\\p{Script=Han})`, 'u').test(haystack);
 }
 
 function verifyImageClaim(

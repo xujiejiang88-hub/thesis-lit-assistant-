@@ -160,6 +160,18 @@ describe('deep read of a legal PDF', () => {
       [{ page: 2, text: 'scan shows the catalyst' }],
     )).toEqual([]);
     expect(verifyLocatedClaims(
+      [{ text: '图中读到 mol', evidence: 'mol', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] concentration 5 µmol',
+      [2],
+      [{ page: 2, text: 'concentration 5 µmol' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 CO', evidence: 'CO', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] release of CO₂',
+      [2],
+      [{ page: 2, text: 'release of CO₂' }],
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
       [{ text: '图中读到 64', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
       '[p.2] 效率64%',
       [2],
