@@ -172,6 +172,18 @@ describe('deep read of a legal PDF', () => {
       [{ page: 2, text: 'release of CO₂' }],
     )).toEqual([]);
     expect(verifyLocatedClaims(
+      [{ text: '图中读到 12', evidence: '12', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] width 12μm',
+      [2],
+      [{ page: 2, text: 'width 12μm' }],
+    )[0]?.evidence).toBe('12');
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 64%', evidence: '64%', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] yield 64%μm',
+      [2],
+      [{ page: 2, text: 'yield 64%μm' }],
+    )[0]?.evidence).toBe('64%');
+    expect(verifyLocatedClaims(
       [{ text: '图中读到 64', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
       '[p.2] 效率64%',
       [2],

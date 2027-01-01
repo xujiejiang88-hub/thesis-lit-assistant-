@@ -225,13 +225,36 @@ function verifyTextClaim(
   return { text, evidence: quoted, location: claimed ? '摘要' : location, kind };
 }
 
+function isHan(char: string | undefined): boolean {
+  return Boolean(char && /\p{Script=Han}/u.test(char));
+}
+
+function isLetterOrNumber(char: string | undefined): boolean {
+  return Boolean(char && /[\p{L}\p{N}]/u.test(char));
+}
+
 function evidenceAppearsIn(layer: string, evidence: string): boolean {
   const haystack = layer.toLowerCase();
   const needle = evidence.toLowerCase();
   if (!needle) return false;
   if (needle.length >= 12 || /\p{Script=Han}/u.test(needle)) return haystack.includes(needle);
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^\\p{L}\\p{N}]|\\p{Script=Han})${escaped}(?:$|[^\\p{L}\\p{N}]|\\p{Script=Han})`, 'u').test(haystack);
+  let from = 0;
+  while (from <= haystack.length - needle.length) {
+    const index = haystack.indexOf(needle, from);
+    if (index < 0) return false;
+    const before = index > 0 ? haystack[index - 1] : undefined;
+    const after = haystack[index + needle.length];
+    const leftOk = !before || isHan(before) || !isLetterOrNumber(before);
+    const last = needle[needle.length - 1];
+    const rightOk = !after
+      || isHan(after)
+      || !isLetterOrNumber(after)
+      || !isLetterOrNumber(last)
+      || (/\d/.test(last ?? '') && /\p{L}/u.test(after) && !/\p{N}/u.test(after));
+    if (leftOk && rightOk) return true;
+    from = index + 1;
+  }
+  return false;
 }
 
 function verifyImageClaim(
