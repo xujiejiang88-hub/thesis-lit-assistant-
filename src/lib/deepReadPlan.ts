@@ -110,12 +110,60 @@ export function imageLocation(page: number): string {
   return `page image (model-read) p.${page}`;
 }
 
+export interface ClaimPageText {
+  page: number;
+  text: string;
+}
+
+const IMAGE_PLACEHOLDER = '（模型阅读页面图片，原文文字层为空或未抽出）';
+
+/** Digit tokens such as 64, 64.2. Used to stop a claim from adding a number the evidence never stated. */
+export function claimNumbers(text: string): string[] {
+  return [...text.matchAll(/(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?![A-Za-z0-9.])/g)].map((match) => match[0]!);
+}
+
+export function numbersGroundedIn(text: string, source: string): boolean {
+  const allowed = new Set(claimNumbers(source));
+  return claimNumbers(text).every((token) => allowed.has(token));
+}
+
+export function pagesFromCorpus(corpus: string, pages: readonly ClaimPageText[] = []): ClaimPageText[] {
+  if (pages.length) return pages.map((page) => ({ page: page.page, text: page.text }));
+  const found: ClaimPageText[] = [];
+  const pattern = /\[p\.(\d+)\]\s*([\s\S]*?)(?=\[p\.\d+\]|$)/g;
+  for (const match of corpus.matchAll(pattern)) {
+    const page = Number(match[1]);
+    if (Number.isInteger(page) && page > 0) found.push({ page, text: (match[2] ?? '').replace(/\s+/g, ' ').trim() });
+  }
+  return found;
+}
+
+export function groundedSummary(
+  modelText: unknown,
+  claims: readonly LocatedClaim[],
+  corpus: string,
+  kind: 'method' | 'limitation',
+  fallback: string,
+  max: number,
+): string {
+  const verified = claims.filter((claim) => !claim.unverified);
+  const claimCorpus = [corpus, ...verified.flatMap((claim) => [claim.text, claim.evidence])].join('\n');
+  const clipped = clip(modelText, max);
+  if (clipped && numbersGroundedIn(clipped, claimCorpus)) return clipped;
+  const fromKind = verified.filter((claim) => claim.kind === kind).map((claim) => claim.text).filter(Boolean);
+  if (fromKind.length) return clip(fromKind.join(' '), max);
+  const excerpt = verified[0]?.evidence || verified[0]?.text;
+  return excerpt ? clip(excerpt, max) : fallback;
+}
+
 export function verifyLocatedClaims(
   value: unknown,
   corpus: string,
   imagePages: readonly number[] = [],
+  pages: readonly ClaimPageText[] = [],
 ): LocatedClaim[] {
   const haystack = corpus.replace(/\s+/g, ' ');
+  const pageTexts = pagesFromCorpus(corpus, pages);
   const allowedImages = new Set(imagePages);
   const rows = Array.isArray(value) ? value.map(objectOf) : [];
   const claims: LocatedClaim[] = [];
@@ -126,20 +174,61 @@ export function verifyLocatedClaims(
     const page = pageNumberFrom(row.location) ?? pageNumberFrom(row.evidence);
     const imageDerived = row.imageDerived === true || /page image/i.test(String(row.location ?? ''));
     if (imageDerived) {
-      if (!page || !allowedImages.has(page)) continue;
-      const evidence = clip(row.evidence, 400).replace(/\s+/g, ' ').trim() || '（模型阅读页面图片，原文文字层为空或未抽出）';
-      claims.push({ text, evidence, location: imageLocation(page), kind, imageDerived: true });
+      const kept = verifyImageClaim(text, kind, page, row.evidence, allowedImages, pageTexts);
+      if (kept) claims.push(kept);
     } else {
-      const evidence = clip(row.evidence, 400).replace(/\s+/g, ' ').trim();
-      const location = clip(row.location, 80);
-      if (!location || evidence.length < 12) continue;
-      const index = haystack.toLowerCase().indexOf(evidence.toLowerCase());
-      if (index < 0) continue;
-      claims.push({ text, evidence: haystack.slice(index, index + evidence.length), location, kind });
+      const kept = verifyTextClaim(text, kind, row.evidence, row.location, haystack, pageTexts);
+      if (kept) claims.push(kept);
     }
     if (claims.length >= 12) break;
   }
   return claims;
+}
+
+function verifyTextClaim(
+  text: string,
+  kind: LocatedClaim['kind'],
+  evidenceValue: unknown,
+  locationValue: unknown,
+  haystack: string,
+  pages: readonly ClaimPageText[],
+): LocatedClaim | null {
+  const evidence = clip(evidenceValue, 400).replace(/\s+/g, ' ').trim();
+  const location = clip(locationValue, 80);
+  if (!location || evidence.length < 12) return null;
+  const index = haystack.toLowerCase().indexOf(evidence.toLowerCase());
+  if (index < 0) return null;
+  const quoted = haystack.slice(index, index + evidence.length);
+  if (!numbersGroundedIn(text, quoted)) return null;
+  const matchedPages = pages.filter((page) => page.text.replace(/\s+/g, ' ').toLowerCase().includes(quoted.toLowerCase()));
+  const claimed = pageNumberFrom(location);
+  if (pages.length) {
+    const page = claimed && matchedPages.some((item) => item.page === claimed)
+      ? claimed
+      : matchedPages[0]?.page;
+    if (!page) return null;
+    return { text, evidence: quoted, location: `p.${page}`, kind };
+  }
+  return { text, evidence: quoted, location: claimed ? '摘要' : location, kind };
+}
+
+function verifyImageClaim(
+  text: string,
+  kind: LocatedClaim['kind'],
+  page: number | null,
+  evidenceValue: unknown,
+  allowedImages: ReadonlySet<number>,
+  pages: readonly ClaimPageText[],
+): LocatedClaim | null {
+  if (!page || !allowedImages.has(page)) return null;
+  const evidence = clip(evidenceValue, 400).replace(/\s+/g, ' ').trim() || IMAGE_PLACEHOLDER;
+  const layer = (pages.find((item) => item.page === page)?.text ?? '').replace(/\s+/g, ' ').trim();
+  if (!layer) {
+    return { text, evidence, location: imageLocation(page), kind, imageDerived: true, unverified: true };
+  }
+  if (evidence === IMAGE_PLACEHOLDER || !layer.toLowerCase().includes(evidence.toLowerCase())) return null;
+  if (!numbersGroundedIn(text, layer) || !numbersGroundedIn(evidence, layer)) return null;
+  return { text, evidence, location: imageLocation(page), kind, imageDerived: true };
 }
 
 function pageNumberFrom(value: unknown): number | null {

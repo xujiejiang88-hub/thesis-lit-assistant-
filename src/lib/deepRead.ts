@@ -3,7 +3,10 @@ import {
   chunkPages,
   clampDeepReadLimits,
   type DeepReadLimits,
+  groundedSummary,
+  numbersGroundedIn,
   pageList,
+  pagesFromCorpus,
   planVisionPages,
   spreadPageSentences,
   verifyLocatedClaims,
@@ -87,6 +90,48 @@ export function quotableFromReads(reads: Record<string, DeepRead> | undefined): 
     if (read.sourceText.trim()) extras[id] = read.sourceText;
   }
   return extras;
+}
+
+/** Payload for thesis typesetting: only claims and summaries that still pass the source gates. */
+export function deepReadWritingPayload(deep: DeepRead, abstract = ''): {
+  source: string;
+  methods: string;
+  keyResults: DeepRead['keyResults'];
+  limitations: string;
+  relation: DeepRead['relation'];
+  relationDetail: string;
+  caveat: string;
+  claims: DeepRead['claims'];
+} {
+  const corpus = deep.sourceText.trim() || abstract.trim();
+  const pages = pagesFromCorpus(deep.sourceText);
+  const sentPages = deep.figureNotes.flatMap((note) => (note.sentToModel && note.page ? [note.page] : []));
+  const claims = verifyLocatedClaims(deep.claims, corpus, sentPages, pages).filter((claim) => !claim.unverified);
+  const keyResults = deep.keyResults.flatMap((item) => {
+    const checked = verifyLocatedClaims([{ ...item, kind: 'result' }], corpus, sentPages, pages)[0];
+    if (!checked || checked.unverified) return [];
+    return [{ text: checked.text, location: checked.location, evidence: checked.evidence }];
+  });
+  return {
+    source: deep.sourceLabel,
+    methods: groundedSummary(deep.methods, claims, corpus, 'method', claims.find((claim) => claim.kind === 'method')?.text || '', 500),
+    keyResults: (keyResults.length ? keyResults : claims.filter((claim) => claim.kind === 'result').map((claim) => ({
+      text: claim.text,
+      location: claim.location,
+      evidence: claim.evidence,
+    }))).slice(0, 4),
+    limitations: groundedSummary(deep.limitations, claims, corpus, 'limitation', '', 300),
+    relation: deep.relation,
+    relationDetail: numbersGroundedIn(deep.relationDetail, corpus) ? deep.relationDetail.slice(0, 400) : '',
+    caveat: deep.caveat.slice(0, 240),
+    claims: claims.slice(0, 8).map((claim) => ({
+      text: claim.text,
+      evidence: claim.evidence,
+      location: claim.location,
+      kind: claim.kind,
+      ...(claim.imageDerived ? { imageDerived: true } : {}),
+    })),
+  };
 }
 
 export function readingSummary(read: DeepRead | undefined): string {
@@ -440,7 +485,12 @@ export async function analyzeReading(options: {
         ...options,
         prepared: { ...options.prepared, text: chunk.text || options.prepared.text },
       }, images, pageImages.map((image) => image.page), options.signal);
-      claims.push(...verifyLocatedClaims(parsed.claims, chunk.text || corpus, pageImages.map((image) => image.page)));
+      claims.push(...verifyLocatedClaims(
+        parsed.claims,
+        chunk.text || corpus,
+        pageImages.map((image) => image.page),
+        chunk.pages,
+      ));
     }
     if (!claims.length) return buildDeterministicDeepRead(options.paper, options.prepared, options.topic, vision);
     const reduced = await askReading(options.config, options, [], [], options.signal, claims);
@@ -449,7 +499,8 @@ export async function analyzeReading(options: {
       : 'unclear';
     const verifiedResults = (Array.isArray(reduced.keyResults) ? reduced.keyResults.map(objectOf) : [])
       .slice(0, 6)
-      .flatMap((row) => verifyLocatedClaims([{ ...row, kind: 'result' }], corpus, sentPages));
+      .flatMap((row) => verifyLocatedClaims([{ ...row, kind: 'result' }], corpus, sentPages, options.prepared.pages))
+      .filter((item) => !item.unverified);
     const textBasis = options.prepared.basis === 'full-text' || options.prepared.basis === 'full-text+figures';
     return {
       basis: textBasis ? (imagesSent ? 'full-text+figures' : 'full-text') : options.prepared.basis,
@@ -461,11 +512,29 @@ export async function analyzeReading(options: {
       truncated: options.prepared.truncated,
       scannedPages: options.prepared.scannedPages,
       figurePages: options.prepared.figurePages,
-      methods: clip(reduced.methods, 900) || claims[0]?.text || '已读文本未给出可核验的方法描述。',
-      keyResults: verifiedResults.map((item) => ({ text: item.text, location: item.location, evidence: item.evidence })),
-      limitations: clip(reduced.limitations, 800) || '已读文本未单独写出局限性。',
+      methods: groundedSummary(
+        reduced.methods,
+        claims,
+        corpus,
+        'method',
+        claims.find((claim) => !claim.unverified)?.text || '已读文本未给出可核验的方法描述。',
+        900,
+      ),
+      keyResults: (verifiedResults.length
+        ? verifiedResults
+        : claims.filter((claim) => claim.kind === 'result' && !claim.unverified)
+      ).slice(0, 6).map((item) => ({ text: item.text, location: item.location, evidence: item.evidence })),
+      limitations: groundedSummary(
+        reduced.limitations,
+        claims,
+        corpus,
+        'limitation',
+        '已读文本未单独写出局限性。',
+        800,
+      ),
       relation,
-      relationDetail: clip(reduced.relationDetail, 800) || '模型没有给出与课题的可核验关系。',
+      relationDetail: (numbersGroundedIn(clip(reduced.relationDetail, 800), corpus) && clip(reduced.relationDetail, 800))
+        || '模型没有给出与课题的可核验关系。',
       claims,
       figureNotes: options.prepared.figureNotes.map((note) => ({
         ...note,

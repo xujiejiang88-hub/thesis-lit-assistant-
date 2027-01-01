@@ -540,6 +540,7 @@ export const zh = {
   wfDeepBasisFiguresPlain: '已读全文和图',
   wfDeepReadPages: '{pages} 页',
   wfDeepReadPagesTruncated: '已处理 {read}/{total} 页，后面的页未读',
+  wfDeepReadUnverifiedImage: '仅模型读图、未核验',
   wfSearchQueryPlaceholder: '每行一条。例如：lithium-ion cathode coating',
   wfSearchQueryHint: '每行一条，最多 6 条会实际检索。改完后点「运行本步」。手动改过的检索式会保留，后续重跑不会静默覆盖。',
   wfSearchQueryEmpty: '检索式还是空的。直接运行会用「{query}」去 OpenAlex / Crossref 检索。中文整句课题经常命中偏少，建议改成每行一个关键词，需要的话再加一行英文关键词。',

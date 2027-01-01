@@ -519,6 +519,72 @@ test('deep-reads a mocked OA PDF and an uploaded PDF without calling an AI', asy
   expect(overflow).toBeLessThanOrEqual(1);
 });
 
+test('keeps a deep-read card after reload and view changes, and re-reads an uploaded PDF from storage', async ({ page }) => {
+  const uploadedPdf = buildSimplePdf('Uploaded cathode stability exceeded 80 hours in the test.');
+  await page.route('https://api.openalex.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      results: [{
+        id: 'https://openalex.org/Wpersist1',
+        doi: 'https://doi.org/10.1000/deep-persist',
+        display_name: 'Persisted copper cathode study',
+        publication_year: 2024,
+        cited_by_count: 3,
+        authorships: [{ author: { display_name: 'Ada Lovelace' } }],
+        abstract_inverted_index: { Copper: [0], cathode: [1] },
+      }],
+    }),
+  }));
+
+  await page.goto('');
+  await page.getByTestId('pipeline-topic-input').fill('铜阴极稳定性持久化');
+  await page.getByTestId('pipeline-start-btn').click();
+  await expect(page.getByTestId('stage-panel-1')).toBeVisible();
+  await page.getByTestId('pipeline-primary-run-btn').click();
+  await expect(page.getByTestId('deep-read-paper')).toContainText('Persisted copper cathode study');
+  await page.getByTestId('deep-read-upload').setInputFiles({
+    name: 'library-copy.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(uploadedPdf),
+  });
+  await expect(page.getByTestId('deep-read-paper')).toContainText('library-copy.pdf');
+  await page.getByTestId('deep-read-toggle').check();
+  await page.getByTestId('deep-read-run').click();
+  const card = page.getByTestId('deep-read-card');
+  await expect(card).toContainText('80 hours', { timeout: 20_000 });
+  await expect(card).toContainText('未调用模型');
+
+  const openDeepReadPanel = async () => {
+    await expect(page.getByTestId('pipeline-project')).toBeVisible();
+    await page.getByTestId('workflow-step-search').click();
+    await expect(page.getByTestId('stage-panel-1')).toBeVisible();
+  };
+
+  await page.reload();
+  await openDeepReadPanel();
+  await expect(page.getByTestId('deep-read-card')).toContainText('80 hours');
+  await expect(page.getByTestId('deep-read-card')).toContainText('未调用模型');
+  await expect(page.getByTestId('deep-read-paper')).toContainText('library-copy.pdf');
+
+  await page.getByTestId('nav-results').click();
+  await expect(page.getByTestId('results-materials-panel')).toBeVisible();
+  await page.getByTestId('nav-search').click();
+  await page.getByTestId('nav-pipeline').click();
+  await openDeepReadPanel();
+  await expect(page.getByTestId('deep-read-card')).toContainText('80 hours');
+  await expect(page.getByTestId('deep-read-card')).toContainText('未调用模型');
+  await expect(page.getByTestId('deep-read-paper')).toContainText('library-copy.pdf');
+
+  await page.reload();
+  await openDeepReadPanel();
+  await expect(page.getByTestId('deep-read-paper')).toContainText('library-copy.pdf');
+  await page.getByTestId('deep-read-toggle').check();
+  await page.getByTestId('deep-read-run').click();
+  await expect(page.getByTestId('deep-read-card')).toContainText('80 hours', { timeout: 20_000 });
+  await expect(page.getByTestId('deep-read-card')).toContainText('未调用模型');
+});
+
 test('chunks a long PDF and labels scanned and figure pages when the model is not called', async ({ page }) => {
   const longPdf = buildPdfPages([
     'Introduction to copper catalysts for ethylene.',

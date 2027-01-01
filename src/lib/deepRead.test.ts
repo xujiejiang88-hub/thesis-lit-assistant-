@@ -6,6 +6,7 @@ import {
   buildDeterministicDeepRead,
   cachePdfBytes,
   clearCachedPdfBytes,
+  deepReadWritingPayload,
   imagePromptLabel,
   prepareReading,
   readingSummary,
@@ -135,10 +136,23 @@ describe('deep read of a legal PDF', () => {
     expect(chunks.flatMap((chunk) => chunk.pages).map((page) => page.page)).toContain(12);
     expect(estimateDeepReadCost({ pageCount: null, maxPages: 40, maxImages: 6 }).capped).toBe(true);
     expect(verifyLocatedClaims(
-      [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
-      'no matching text layer',
+      [{ text: '图中读到效率', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] ',
       [2],
+      [{ page: 2, text: '' }],
+    )[0]).toMatchObject({ location: 'page image (model-read) p.2', unverified: true });
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] scan shows 64 percent',
+      [2],
+      [{ page: 2, text: 'scan shows 64 percent' }],
     )[0]?.location).toBe('page image (model-read) p.2');
+    expect(verifyLocatedClaims(
+      [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true }],
+      '[p.2] scan shows no number',
+      [2],
+      [{ page: 2, text: 'scan shows no number' }],
+    )).toEqual([]);
     expect(verifyLocatedClaims(
       [{ text: '图中读到 64%', evidence: '64', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true }],
       'no matching text layer',
@@ -480,11 +494,29 @@ describe('honest deep-read scope', () => {
   });
 
   it('keeps an image claim only for a page that was sent, and labels that page as a page image', async () => {
-    const fetchMock = installModel([
-      { text: '扫描页上的读数', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true },
-      { text: '图中未见的数字', evidence: '99', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true },
-      { text: '法拉第效率', evidence: sentence, location: 'p.1', kind: 'result', imageDerived: false },
-    ]);
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? '');
+      const content = body.includes('已核验的分段笔记')
+        ? JSON.stringify({
+          methods: '铜阴极实验',
+          keyResults: [
+            { text: '扫描页上的读数', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true },
+            { text: '图中未见的数字', evidence: '99', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true },
+            { text: '法拉第效率', evidence: sentence, location: 'p.1', kind: 'result', imageDerived: false },
+          ],
+          limitations: '已读文本未单列局限。',
+          relation: 'supports',
+          relationDetail: '与铜催化课题相关。',
+        })
+        : JSON.stringify({
+          claims: [
+            { text: '法拉第效率', evidence: sentence, location: 'p.1', kind: 'result', imageDerived: false },
+            { text: '扫描页上的读数', evidence: '64', location: 'page image (model-read) p.2', kind: 'result', imageDerived: true },
+            { text: '图里的数字', evidence: '64', location: 'page image (model-read) p.9', kind: 'result', imageDerived: true },
+          ],
+        });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
     vi.stubGlobal('fetch', fetchMock);
     vi.spyOn(pdfExtract, 'renderPdfPageJpeg').mockImplementation(async (_data, page) => (
       page === 2 ? 'data:image/jpeg;base64,AAAA' : null
@@ -511,7 +543,8 @@ describe('honest deep-read scope', () => {
     expect(bodies).not.toContain('用户上传的图：page image');
     expect(bodies).not.toContain('用户上传的图：页面图片');
     expect(read.basis).toBe('full-text+figures');
-    expect(read.keyResults.map((item) => item.location)).toContain('page image (model-read) p.2');
+    expect(read.claims.some((claim) => claim.location === 'page image (model-read) p.2' && claim.unverified)).toBe(true);
+    expect(read.keyResults.some((item) => item.location.includes('p.2'))).toBe(false);
     expect(read.keyResults.some((item) => item.location.includes('p.9'))).toBe(false);
     expect(read.figureNotes.find((note) => note.page === 2)?.sentToModel).toBe(true);
     expect(read.figureNotes.find((note) => note.page === 9)?.sentToModel).toBe(false);
@@ -546,5 +579,74 @@ describe('honest deep-read scope', () => {
     expect(bodies).toContain('用户上传的图：reload-plot.png');
     expect(read.basis).toBe('full-text+figures');
     expect(read.figureNotes.find((note) => note.page === null)?.sentToModel).toBe(true);
+  });
+});
+
+describe('deep-read claim honesty gates', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearCachedPdfBytes();
+  });
+
+  it('drops claim text that adds a number missing from the evidence, and corrects a wrong page', () => {
+    const corpus = `[p.1] ${sentence}`;
+    const pages = [{ page: 1, text: sentence }];
+    expect(verifyLocatedClaims(
+      [{ text: '法拉第效率达到 99%', evidence: sentence, location: 'p.1', kind: 'result' }],
+      corpus,
+      [],
+      pages,
+    )).toEqual([]);
+    expect(verifyLocatedClaims(
+      [{ text: '法拉第效率达到 64%', evidence: sentence, location: 'p.99', kind: 'result' }],
+      corpus,
+      [],
+      pages,
+    )[0]?.location).toBe('p.1');
+  });
+
+  it('falls back from invented method numbers to a verified excerpt, and keeps typeset on verified claims', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? '');
+      const content = body.includes('已核验的分段笔记')
+        ? JSON.stringify({
+          methods: '阴极在 99 小时后失效',
+          keyResults: [{ text: '法拉第效率达到 99%', evidence: sentence, location: 'p.1', kind: 'result' }],
+          limitations: '样本只有 3 个',
+          relation: 'supports',
+          relationDetail: '效率达到 99%',
+        })
+        : JSON.stringify({
+          claims: [{ text: '法拉第效率', evidence: sentence, location: 'p.1', kind: 'result', imageDerived: false }],
+        });
+      return Response.json({ choices: [{ message: { content } }] });
+    }));
+    const read = await analyzeReading({
+      config: visionConfig,
+      topic: '铜基催化剂',
+      paper,
+      prepared: preparedFixture({ scannedPages: [], figurePages: [], figureNotes: [] }),
+      figureImages: [],
+      userFindings: [],
+    });
+    expect(read.methods).not.toContain('99');
+    expect(read.limitations).not.toContain('3');
+    expect(read.relationDetail).not.toContain('99');
+    expect(read.keyResults.every((item) => !item.text.includes('99'))).toBe(true);
+    expect(read.claims[0]?.evidence).toBe(sentence);
+
+    const payload = deepReadWritingPayload({
+      ...read,
+      methods: '阴极在 99 小时后失效',
+      limitations: '样本只有 3 个',
+      relationDetail: '效率达到 99%',
+      keyResults: [{ text: '法拉第效率达到 99%', location: 'p.1', evidence: sentence }],
+    });
+    expect(payload.methods).not.toContain('99');
+    expect(payload.limitations).not.toContain('3');
+    expect(payload.relationDetail).toBe('');
+    expect(payload.claims[0]?.evidence).toBe(sentence);
+    expect(payload.keyResults.every((item) => !item.text.includes('99'))).toBe(true);
   });
 });
